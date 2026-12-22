@@ -28,10 +28,13 @@ from typing import Any
 
 from repair_core import __version__ as CORE_VERSION
 from repair_core import (
+    diagnostics,
     disk_repair,
     network_repair,
     platform_info,
     restore_point,
+    smb_repair,
+    spooler_repair,
     system_repair,
     time_repair,
     update_repair,
@@ -59,6 +62,8 @@ REPAIR_MODULES = [
     ("time_repair", time_repair, "time_start", "time_end"),
     ("system_repair", system_repair, "sys_start", "sys_end"),
     ("disk_repair", disk_repair, "disk_start", "disk_end"),
+    ("spooler_repair", spooler_repair, "spool_start", "spool_end"),
+    ("smb_repair", smb_repair, "smb_start", "smb_end"),
 ]
 
 TOOL_DESCRIPTIONS = {
@@ -88,6 +93,25 @@ TOOL_DESCRIPTIONS = {
     "run_disk_repair": (
         "Filesystem health check via CHKDSK. Schedules a scan that may "
         "require a reboot if the volume is locked. Low-risk."
+    ),
+    "run_spooler_repair": (
+        "Print Spooler repair: stops the spooler, clears stuck print job "
+        "files and restarts it. Low-risk; pending print jobs are discarded."
+    ),
+    "run_smb_repair": (
+        "File sharing repair: restores the stock start mode of the "
+        "Workstation/Server/NetBIOS helper services and purges name caches. "
+        "Does not touch firewall rules. Low-risk."
+    ),
+    "diagnose_system": (
+        "Read-only health snapshot: key services, disk space, pending "
+        "restart, recent critical/error events, crashes and prioritized "
+        "findings with recommended repair tools. Never changes the system; "
+        "run this BEFORE proposing any repair."
+    ),
+    "analyze_crashes": (
+        "Read-only blue-screen and unexpected-shutdown analysis: stop codes "
+        "with likely causes and the list of crash dump files."
     ),
     "reboot_system": (
         "Reboot the machine to apply pending repairs (network stack, "
@@ -290,6 +314,50 @@ def _detect_platform() -> dict[str, Any]:
         )
 
 
+def _read_only_tool(tool: str, produce) -> dict[str, Any]:
+    """Shared wrapper for read-only diagnostics: structured success/failure,
+    never raises, never mutates."""
+    started = time.time()
+    try:
+        info = platform_info.detect()
+        if not info.available:
+            return {
+                "tool": tool,
+                "status": "blocked",
+                "engine_version": CORE_VERSION,
+                "error": "This tool only works on Windows hosts.",
+            }
+        return {
+            "tool": tool,
+            "status": "success",
+            "engine_version": CORE_VERSION,
+            "duration_seconds": round(time.time() - started, 1),
+            "target_system": info.summary(),
+            "is_admin": _is_admin(),
+            "result": produce(info),
+        }
+    except Exception as exc:  # noqa: BLE001 - structured failure for the agent
+        return {
+            "tool": tool,
+            "status": "failed",
+            "engine_version": CORE_VERSION,
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+
+
+def _diagnose_system(include_events: bool = True) -> dict[str, Any]:
+    return _read_only_tool(
+        "diagnose_system",
+        lambda info: diagnostics.collect(info, include_events=include_events),
+    )
+
+
+def _analyze_crashes() -> dict[str, Any]:
+    return _read_only_tool(
+        "analyze_crashes", lambda _info: diagnostics.analyze_crashes()
+    )
+
+
 def _reboot_system(confirm: bool) -> dict[str, Any]:
     """Elevated reboot - gated behind an explicit boolean confirmation."""
     started = time.time()
@@ -435,6 +503,44 @@ if mcp is not None:  # pragma: no cover - runtime path only
         )
 
     @mcp.tool()
+    def run_spooler_repair(
+        dry_run: bool = False, create_restore_point: bool = False
+    ) -> dict[str, Any]:
+        """Print Spooler repair: clear stuck print jobs and restart the service."""
+        return _run_repair_tool(
+            "run_spooler_repair",
+            spooler_repair,
+            "spool_start",
+            "spool_end",
+            dry_run,
+            create_restore_point,
+        )
+
+    @mcp.tool()
+    def run_smb_repair(
+        dry_run: bool = False, create_restore_point: bool = False
+    ) -> dict[str, Any]:
+        """File sharing repair: stock service modes and name-cache purge."""
+        return _run_repair_tool(
+            "run_smb_repair",
+            smb_repair,
+            "smb_start",
+            "smb_end",
+            dry_run,
+            create_restore_point,
+        )
+
+    @mcp.tool()
+    def diagnose_system(include_events: bool = True) -> dict[str, Any]:
+        """Read-only health snapshot with findings and recommended repairs."""
+        return _diagnose_system(include_events)
+
+    @mcp.tool()
+    def analyze_crashes() -> dict[str, Any]:
+        """Read-only blue-screen / unexpected-shutdown analysis."""
+        return _analyze_crashes()
+
+    @mcp.tool()
     def reboot_system(confirm: bool) -> dict[str, Any]:
         """Reboot the machine to apply pending repairs. Requires confirm=true."""
         return _reboot_system(confirm)
@@ -461,6 +567,11 @@ def dump_schemas(path: str | None = None) -> list[dict[str, Any]]:
                 "type": "boolean",
                 "description": "Create a System Restore point first "
                 "(best effort; ignored when dry_run is true). Default false.",
+            }
+        if name == "diagnose_system":
+            schema["properties"]["include_events"] = {
+                "type": "boolean",
+                "description": "Also read the System event log. Default true.",
             }
         if name == "reboot_system":
             schema["properties"]["confirm"] = {

@@ -1,7 +1,7 @@
 ---
 name: windows-ltsc-repair
-version: 2.4.0
-description: Operate the v2.4.0 Windows repair engine through evidence-led, bounded, approval-aware workflows.
+version: 2.5.0
+description: Operate the v2.5.0 Windows repair engine through evidence-led, bounded, approval-aware workflows.
 entrypoint: mcp_server.py
 license: Personal and Internal Use License; see LICENSE.
 ---
@@ -61,6 +61,9 @@ Select the narrowest relevant operation:
 - `run_time_repair`: Windows Time service registration/configuration, peer setup, resync attempts, and status output. Success is reported only when `w32tm /query /status` no longer shows `Leap Indicator: 3` or `Stratum: 0`; otherwise it retries (up to three attempts) and ends with a warning event.
 - `run_system_repair`: DISM component-store repair followed by SFC decoding and verdict events. Long-running and resource-intensive.
 - `run_disk_repair`: SMART best-effort reporting, online `chkdsk /scan`, and conditional repair/scheduling based on the returned result. Treat disk actions as high impact.
+- `run_spooler_repair`: stops the Print Spooler, deletes only stuck `.SPL`/`.SHD` job files, restores the stock start mode and restarts it. Pending print jobs are discarded.
+- `run_smb_repair`: restores stock start modes of `LanmanWorkstation`/`LanmanServer`/`lmhosts` and purges the NetBIOS and DNS caches. It never edits firewall rules or SMB settings.
+- `diagnose_system(include_events)` and `analyze_crashes`: strictly read-only. Prefer them in Phase 1 and follow the returned `recommended_repairs` instead of guessing.
 - `reboot_system(confirm)`: separate destructive action. It is not a repair and is not protected by the repair lock. Use only after explicit, current approval and only when no repair is active.
 
 ### Phase 3: Interpret the response
@@ -120,7 +123,7 @@ Perform this sequence once per failed connection episode, inside this skill's ow
 3. **Verify the launch configuration.** Read the matching MCP configuration entry. Check the configured command, arguments, working directory, environment activation, and target file. Resolve the Python executable used by the server process; do not assume shell `python` is the same interpreter.
 4. **Verify runtime and import.** With the configured interpreter, check its version, installed `mcp` version, and `from mcp.server.fastmcp import FastMCP`. This repository declares `mcp>=1.28,<2`; it uses `FastMCP`, `@mcp.tool()`, and `mcp.run(transport="stdio")`. Do not substitute `MCPServer` or guess an API path from another SDK generation.
 5. **Self-heal the isolated environment.** If the configured project environment lacks the declared dependency or has an incompatible version, run that environment's Python with `-m pip install -r <repository-root>/requirements.txt`. Do not install into system Python, alter global PATH/configuration, remove unrelated packages, use an arbitrary package source, or modify dependency constraints merely to suppress the error. If the MCP host points elsewhere, correct only that server entry to the verified interpreter and repository path when the client/configuration tools provide a supported, local edit mechanism.
-6. **Run non-mutating validation.** Run an import check using the configured interpreter, then run `python mcp_server.py --dump-schemas <temporary-path>`. Confirm the schema contains all seven expected tools: `detect_platform`, the five repair tools, and `reboot_system`. Delete the temporary output. Never invoke repair or reboot tools to test server startup.
+6. **Run non-mutating validation.** Run an import check using the configured interpreter, then run `python mcp_server.py --dump-schemas <temporary-path>`. Confirm the schema contains all eleven expected tools: `detect_platform`, `diagnose_system`, `analyze_crashes`, the seven repair tools (network, update, time, system, disk, spooler, smb), and `reboot_system`. Delete the temporary output. Never invoke repair or reboot tools to test server startup.
 7. **Reload/reconnect once.** Use `hermes mcp test <server-name>` again after fixing the environment/config. If the server process must be restarted, use the host's documented reload/restart control if available; otherwise perform one bounded restart of the MCP server through the client configuration. Do not claim that `hermes mcp test` restarts the server or injects newly discovered tools into an already-running chat. Re-check the tool list and verify `detect_platform` is exposed in-session.
 8. **Stop at the boundary.** If recovery requires credentials, new privileges/elevation, an unavailable network/package source, permission changes, or a host configuration edit unavailable to this agent, do not bypass the boundary. After one failed restart, stop. Return the exact diagnostic, checks/fixes completed, and the minimum operator action needed; do not repeat the same failed repair.
 
@@ -128,7 +131,7 @@ After connection recovery, do not automatically invoke `detect_platform` or a re
 
 ## MCP integration
 
-Run `mcp_server.py` with the Python MCP SDK v1.28+ (`mcp>=1.28,<2`). The server uses `mcp.server.fastmcp.FastMCP`, registers seven tools with `@mcp.tool()`, and serves them with `mcp.run(transport="stdio")`. Do not substitute `MCPServer` from a different SDK generation.
+Run `mcp_server.py` with the Python MCP SDK v1.28+ (`mcp>=1.28,<2`). The server uses `mcp.server.fastmcp.FastMCP`, registers eleven tools with `@mcp.tool()`, and serves them with `mcp.run(transport="stdio")`. Do not substitute `MCPServer` from a different SDK generation.
 
 To inspect the current function-calling schemas without starting a server:
 

@@ -29,10 +29,14 @@ from repair_core import __version__ as CORE_VERSION
 # Core engine (platform-independent and unit-testable without Windows)
 # ---------------------------------------------------------------------------
 from repair_core import (
+    diagnostics,
     disk_repair,
     network_repair,
     platform_info,
+    report,
     restore_point,
+    smb_repair,
+    spooler_repair,
     system_repair,
     time_repair,
     update_repair,
@@ -138,6 +142,8 @@ class WindowsRepairApp:
         "time": (time_repair, "time_start", "time_end"),
         "sys": (system_repair, "sys_start", "sys_end"),
         "disk": (disk_repair, "disk_start", "disk_end"),
+        "spool": (spooler_repair, "spool_start", "spool_end"),
+        "smb": (smb_repair, "smb_start", "smb_end"),
     }
 
     def __init__(self, ctk):
@@ -197,89 +203,129 @@ class WindowsRepairApp:
 
     def _build_ui(self):
         s = self.s
+        ctk = self.ctk
         self.root.title(self._window_title())
-        self.root.geometry("880x580")
+        self.root.geometry("1040x760")
         self.root.resizable(False, False)
 
-        self.title_label = self.ctk.CTkLabel(
-            self.root,
+        # ---- header banner ----
+        self.header_frame = ctk.CTkFrame(self.root, corner_radius=0, fg_color="#161B26")
+        self.header_frame.pack(fill="x")
+        self.title_label = ctk.CTkLabel(
+            self.header_frame,
             text=s["header"],
-            font=self.ctk.CTkFont(family="Segoe UI", size=22, weight="bold"),
+            font=ctk.CTkFont(family="Segoe UI", size=26, weight="bold"),
             text_color="#61AFEF",
         )
-        self.title_label.pack(pady=(15, 2))
-
-        self.subtitle_label = self.ctk.CTkLabel(
-            self.root,
+        self.title_label.pack(pady=(16, 2))
+        self.subtitle_label = ctk.CTkLabel(
+            self.header_frame,
             text=s["subheader"],
-            font=self.ctk.CTkFont(family="Segoe UI", size=11, slant="italic"),
+            font=ctk.CTkFont(family="Segoe UI", size=12),
             text_color="#ABB2BF",
         )
-        self.subtitle_label.pack(pady=(0, 4))
-
-        self.sysinfo_label = self.ctk.CTkLabel(
-            self.root,
+        self.subtitle_label.pack(pady=(0, 2))
+        self.sysinfo_label = ctk.CTkLabel(
+            self.header_frame,
             text=s["sys_lbl"].format(self.info.summary()),
-            font=self.ctk.CTkFont(family="Segoe UI", size=11),
+            font=ctk.CTkFont(family="Segoe UI", size=11),
             text_color="#98C379",
         )
-        self.sysinfo_label.pack(pady=(0, 12))
+        self.sysinfo_label.pack(pady=(0, 14))
 
-        # ---- action buttons column ----
-        self.button_frame = self.ctk.CTkFrame(self.root, width=230, corner_radius=10)
+        # ---- status bar (packed first so it stays pinned to the bottom) ----
+        self.status_label = ctk.CTkLabel(
+            self.root,
+            text=s["status_ready"],
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            text_color="#98C379",
+            anchor=s["anchor"],
+        )
+        self.status_label.pack(side="bottom", fill="x", padx=24, pady=(0, 10))
+
+        # ---- action panel ----
+        self.button_frame = ctk.CTkFrame(
+            self.root, width=300, corner_radius=14, fg_color="#232A38"
+        )
         self.button_frame.pack_propagate(False)
 
+        def section(key):
+            label = ctk.CTkLabel(
+                self.button_frame,
+                text=s[key],
+                font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+                text_color="#7F8AA3",
+                anchor="w",
+            )
+            self._section_labels[key] = label
+            return label
+
         def make_button(text, color, hover, text_color, cmd):
-            return self.ctk.CTkButton(
+            return ctk.CTkButton(
                 self.button_frame,
                 text=text,
                 fg_color=color,
                 hover_color=hover,
                 text_color=text_color,
-                font=self.ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
-                height=32,
+                font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
+                height=34,
+                corner_radius=8,
                 command=cmd,
             )
 
+        self._section_labels = {}
+        dark = "#1E1E1E"
         self.btn_net = make_button(
-            s["btn_net"],
-            "#98C379",
-            "#7CB342",
-            "#1E1E1E",
-            lambda: self._run_operation("net"),
+            s["btn_net"], "#98C379", "#7CB342", dark, lambda: self._run_operation("net")
         )
         self.btn_upd = make_button(
-            s["btn_upd"],
-            "#E5C07B",
-            "#D1A139",
-            "#1E1E1E",
-            lambda: self._run_operation("upd"),
+            s["btn_upd"], "#E5C07B", "#D1A139", dark, lambda: self._run_operation("upd")
         )
         self.btn_time = make_button(
             s["btn_time"],
             "#61AFEF",
             "#4B96DB",
-            "#1E1E1E",
+            dark,
             lambda: self._run_operation("time"),
         )
         self.btn_sys = make_button(
-            s["btn_sys"],
-            "#C678DD",
-            "#A85BD3",
-            "#1E1E1E",
-            lambda: self._run_operation("sys"),
+            s["btn_sys"], "#C678DD", "#A85BD3", dark, lambda: self._run_operation("sys")
         )
         self.btn_disk = make_button(
             s["btn_disk"],
             "#56B6C2",
             "#3E999F",
-            "#1E1E1E",
+            dark,
             lambda: self._run_operation("disk"),
         )
-        self.chk_dry_run = self.ctk.CTkCheckBox(
+        self.btn_spool = make_button(
+            s["btn_spool"],
+            "#D19A66",
+            "#BC8450",
+            dark,
+            lambda: self._run_operation("spool"),
+        )
+        self.btn_smb = make_button(
+            s["btn_smb"], "#8FBCBB", "#78A5A4", dark, lambda: self._run_operation("smb")
+        )
+        self.btn_diag = make_button(
+            s["btn_diag"],
+            "#3B4252",
+            "#4C566A",
+            "#FFFFFF",
+            lambda: self._run_tool(False),
+        )
+        self.btn_report = make_button(
+            s["btn_report"],
+            "#3B4252",
+            "#4C566A",
+            "#FFFFFF",
+            lambda: self._run_tool(True),
+        )
+        self.chk_dry_run = ctk.CTkCheckBox(
             self.button_frame, text=s["chk_dry_run"], font=self._small_font()
         )
-        self.chk_restore = self.ctk.CTkCheckBox(
+        self.chk_restore = ctk.CTkCheckBox(
             self.button_frame, text=s["chk_restore"], font=self._small_font()
         )
         self.btn_reboot = make_button(
@@ -289,18 +335,26 @@ class WindowsRepairApp:
             s["lang_btn"], "#4B5263", "#5C6370", "#FFFFFF", self.toggle_language
         )
 
+        pad = {"padx": 16, "fill": "x"}
+        section("sec_repairs").pack(pady=(12, 0), **pad)
         for btn in (
             self.btn_net,
             self.btn_upd,
             self.btn_time,
             self.btn_sys,
             self.btn_disk,
+            self.btn_spool,
+            self.btn_smb,
         ):
-            btn.pack(pady=(10, 0), padx=15, fill="x")
-        self.chk_dry_run.pack(pady=(14, 0), padx=15, anchor="w")
-        self.chk_restore.pack(pady=(8, 0), padx=15, anchor="w")
-        self.btn_lang.pack(pady=(10, 0), padx=15, fill="x")
-        self.btn_reboot.pack(pady=(25, 10), padx=15, fill="x")
+            btn.pack(pady=(6, 0), **pad)
+        section("sec_tools").pack(pady=(14, 0), **pad)
+        self.btn_diag.pack(pady=(6, 0), **pad)
+        self.btn_report.pack(pady=(6, 0), **pad)
+        section("sec_options").pack(pady=(14, 0), **pad)
+        self.chk_dry_run.pack(pady=(8, 0), padx=18, anchor="w")
+        self.chk_restore.pack(pady=(8, 0), padx=18, anchor="w")
+        self.btn_lang.pack(pady=(16, 0), **pad)
+        self.btn_reboot.pack(pady=(8, 12), **pad)
 
         self._action_buttons = [
             self.btn_net,
@@ -308,38 +362,33 @@ class WindowsRepairApp:
             self.btn_time,
             self.btn_sys,
             self.btn_disk,
+            self.btn_spool,
+            self.btn_smb,
+            self.btn_diag,
+            self.btn_report,
             self.chk_dry_run,
             self.chk_restore,
         ]
 
         # ---- log panel ----
-        self.log_frame = self.ctk.CTkFrame(self.root, corner_radius=10)
-        self.log_label = self.ctk.CTkLabel(
+        self.log_frame = ctk.CTkFrame(self.root, corner_radius=14, fg_color="#232A38")
+        self.log_label = ctk.CTkLabel(
             self.log_frame,
             text=s["log_lbl"],
-            font=self.ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
         )
-        self.log_label.pack(anchor=s["anchor"], padx=15, pady=5)
+        self.log_label.pack(anchor=s["anchor"], padx=15, pady=8)
 
-        self.log_text = self.ctk.CTkTextbox(
+        self.log_text = ctk.CTkTextbox(
             self.log_frame,
-            font=self.ctk.CTkFont(family="Consolas", size=11),
-            fg_color="#1E1E1E",
-            text_color="#ABB2BF",
+            font=ctk.CTkFont(family="Consolas", size=12),
+            fg_color="#141821",
+            text_color="#C8CFDD",
+            corner_radius=10,
             wrap="word",
         )
-        self.log_text.pack(fill="both", expand=True, padx=15, pady=(0, 10))
+        self.log_text.pack(fill="both", expand=True, padx=15, pady=(0, 12))
         self.log_text.configure(state="disabled")
-
-        # ---- status bar ----
-        self.status_label = self.ctk.CTkLabel(
-            self.root,
-            text=s["status_ready"],
-            font=self.ctk.CTkFont(family="Segoe UI", size=11),
-            text_color="#98C379",
-            anchor=s["anchor"],
-        )
-        self.status_label.pack(fill="x", padx=20, pady=(0, 8))
 
         self._apply_layout_direction()
 
@@ -349,9 +398,9 @@ class WindowsRepairApp:
         s = self.s
         self.button_frame.pack_forget()
         self.log_frame.pack_forget()
-        self.button_frame.pack(side=s["side_btn"], fill="y", padx=20, pady=(0, 10))
+        self.button_frame.pack(side=s["side_btn"], fill="y", padx=(20, 10), pady=14)
         self.log_frame.pack(
-            side=s["side_log"], fill="both", expand=True, padx=20, pady=(0, 10)
+            side=s["side_log"], fill="both", expand=True, padx=(10, 20), pady=14
         )
         self.log_text.configure(state="normal")
         self.log_text.tag_config("align", justify=s["justify"])
@@ -370,6 +419,12 @@ class WindowsRepairApp:
         self.btn_time.configure(text=s["btn_time"])
         self.btn_sys.configure(text=s["btn_sys"])
         self.btn_disk.configure(text=s["btn_disk"])
+        self.btn_spool.configure(text=s["btn_spool"])
+        self.btn_smb.configure(text=s["btn_smb"])
+        self.btn_diag.configure(text=s["btn_diag"])
+        self.btn_report.configure(text=s["btn_report"])
+        for key, label in self._section_labels.items():
+            label.configure(text=s[key])
         self.btn_reboot.configure(text=s["btn_reboot"])
         self.chk_dry_run.configure(text=s["chk_dry_run"])
         self.chk_restore.configure(text=s["chk_restore"])
@@ -499,6 +554,55 @@ class WindowsRepairApp:
                 self._busy_lock.release()
                 # Never call Tk from a worker thread: the main-thread
                 # poller consumes this flag within 250 ms.
+                self._pending_busy_off = True
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _run_tool(self, make_report):
+        """Read-only scan (optionally exported as an HTML report). Shares
+        the single-operation lock with the repairs."""
+        if not self._busy_lock.acquire(blocking=False):
+            return
+        self._set_busy(True)
+        self.log.add("diag_start")
+
+        def work():
+            try:
+                data = diagnostics.collect(self.info)
+                findings = data.get("findings") or []
+                for item in findings:
+                    level = "warn" if item["severity"] in ("high", "medium") else "info"
+                    self.log.add(
+                        "diag_finding",
+                        (item["severity"].upper(), item[self.lang.lower()]),
+                        level=level,
+                    )
+                if not findings:
+                    self.log.add("diag_clean")
+                if data.get("recommended_repairs"):
+                    self.log.add(
+                        "diag_recommend", (", ".join(data["recommended_repairs"]),)
+                    )
+                self.log.add("diag_done", (len(findings),))
+                if make_report:
+                    page = report.render_html(
+                        data, self.lang, self.log.render(self.s, self.log.entries[:])
+                    )
+                    path = report.save_report(page)
+                    if path:
+                        self.log.add("report_saved", (path,))
+                        opener = getattr(os, "startfile", None)
+                        if opener:
+                            try:
+                                opener(path)
+                            except OSError:
+                                pass
+                    else:
+                        self.log.add("report_failed", level="warn")
+            except Exception as exc:  # noqa: BLE001 - keep the UI responsive
+                self.log.add("diag_failed", (str(exc),), level="warn")
+            finally:
+                self._busy_lock.release()
                 self._pending_busy_off = True
 
         threading.Thread(target=work, daemon=True).start()

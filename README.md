@@ -35,12 +35,19 @@ the page to switch language; Arabic content uses right-to-left layout.
 
 - Windows 10/11 maintenance, including LTSC-oriented platform handling.
 - Repair modules for network, Windows Update, time synchronization, system
-  integrity, and disk health.
+  integrity, disk health, the Print Spooler, and file sharing (SMB).
+- **Read-only diagnostics:** a quick scan of key services, disk space, pending
+  restarts, recent critical/error events and blue-screen history, with
+  prioritized findings and suggested repairs (GUI button, CLI, or MCP).
+- **Exportable health report:** a self-contained, printable HTML report in
+  English or Arabic (use the browser's *Print → Save as PDF* for a PDF copy).
+- **Command line / silent mode:** `cli.py` runs scans, reports and repairs
+  from a terminal or a scheduled task (see [Command line](#command-line)).
 - Structured logging and Arabic/English application strings.
-- MCP server (`mcp_server.py`) uses MCP SDK v1.28+ `FastMCP` and exposes seven tools with structured responses, platform/elevation checks, and a reboot gate.
+- MCP server (`mcp_server.py`) uses MCP SDK v1.28+ `FastMCP` and exposes eleven tools (seven repair/system tools and four read-only or guarded helpers) with structured responses, platform/elevation checks, and a reboot gate.
 - **Preview mode (dry run):** the GUI checkbox or the MCP `dry_run: true` argument lists every command, service change and folder archive a repair *would* perform without changing anything (read-only inspection still runs; no elevation needed for MCP previews).
 - **Optional restore point:** "Create a restore point first" (GUI) or `create_restore_point: true` (MCP) takes a best-effort System Restore point before the repair. It never enables System Restore itself; if it is disabled or throttled (Windows allows one per 24 hours) a warning is logged and the repair continues.
-- 95 unit tests that mock Windows-specific behavior; Windows-only skips are reported separately.
+- 95 unit tests in `tests/test_core.py`, plus focused MCP and diagnostics suites, that mock Windows-specific behavior; Windows-only skips are reported separately.
 
 ## Repair modules
 
@@ -51,6 +58,8 @@ the page to switch language; Arabic content uses right-to-left layout.
 | Time | Registers and resynchronizes Windows Time, then verifies sync status |
 | System integrity | Runs SFC and DISM |
 | Disk | Runs SMART checks and CHKDSK |
+| Print Spooler | Stops the spooler, clears stuck `.SPL`/`.SHD` job files, restarts it |
+| File sharing (SMB) | Restores stock Workstation/Server/NetBIOS service modes and purges name caches (firewall and SMB settings are never changed) |
 
 Executables are resolved from the Windows `System32` directory, so a binary
 planted in the working directory or `PATH` is never run with elevation.
@@ -78,7 +87,7 @@ Run `FixTool.py` on Windows. The GUI may request administrator elevation.
 
 ## MCP server
 
-Install the MCP dependency from `requirements.txt` (`mcp>=1.28,<2`). The server uses the Python MCP SDK v1.28+ `FastMCP` implementation at `mcp.server.fastmcp` and registers seven tools:
+Install the MCP dependency from `requirements.txt` (`mcp>=1.28,<2`). The server uses the Python MCP SDK v1.28+ `FastMCP` implementation at `mcp.server.fastmcp` and registers eleven tools (the five original repairs plus `run_spooler_repair`, `run_smb_repair`, read-only `diagnose_system` and `analyze_crashes`, `detect_platform`, and the gated `reboot_system`):
 
 ```json
 {
@@ -95,6 +104,25 @@ The server supports the stdio transport only. Use an elevated host only on an au
 platform/elevation and returns structured results. It does not replace human
 approval for a reboot.
 
+## Command line
+
+`cli.py` exposes the same engine for scripts and scheduled tasks. Scans and
+`--dry-run` never change the system; a real repair needs an elevated console
+and an explicit `--yes`.
+
+```bash
+python cli.py list
+python cli.py diagnose [--json] [--no-events]
+python cli.py crashes [--json]
+python cli.py report [--output report.html]
+python cli.py --lang AR report
+python cli.py repair network --dry-run
+python cli.py repair time spooler --restore-point --yes
+```
+
+Exit codes: `0` success, `1` failure, `2` usage error, `3` administrator
+required, `4` confirmation (`--yes`) missing, `5` unsupported platform.
+
 ## Build
 
 The Windows executable is built on Windows; PyInstaller does not cross-compile.
@@ -104,7 +132,7 @@ produce `dist\Windows-LTSC-Repair.exe`.
 ### Releases
 
 Pushing a version tag that matches `repair_core.__version__` (for example
-`v2.4.0`) runs the **Release** workflow on a Windows runner: it runs the tests,
+`v2.5.0`) runs the **Release** workflow on a Windows runner: it runs the tests,
 builds `Windows-LTSC-Repair.exe`, and publishes it with `SHA256SUMS.txt` to
 GitHub Releases. Verify a download with
 `Get-FileHash .\Windows-LTSC-Repair.exe -Algorithm SHA256`. The executable is
