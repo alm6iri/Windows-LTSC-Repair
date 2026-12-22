@@ -16,7 +16,7 @@ Verify these sources before making a claim:
 
 - `repair_core/__init__.py`: engine version and exported modules.
 - `mcp_server.py`: actual MCP tools, input schema, response keys, lock scope, platform/elevation checks, and reboot gate.
-- `repair_core/platform_info.py`: Windows detection, edition/build fields, availability, and elevation-related data used by callers.
+- `repair_core/platform_info.py`: Windows detection, edition/build fields, availability, elevation-related data used by callers, and `system_exe()`, which pins built-in tools to `%SystemRoot%\System32`.
 - `repair_core/runner.py`: command arguments, timeouts, service control, archive/delete behavior, and command-result semantics.
 - `repair_core/*_repair.py`: exact operation sequencing and `reboot_required` values.
 - `repair_core/strings.py`: English/Arabic event templates.
@@ -31,9 +31,11 @@ Never copy stale examples, test counts, release claims, checksums, supported edi
 - Operate only on a machine and data set the user is authorized to administer.
 - Do not request or expose credentials, tokens, private keys, or sensitive machine data in chat or logs.
 - Do not invent PowerShell, CMD, registry, service, or deletion commands. System mutation goes through the implemented repair tools and tested code paths.
+- Run built-in Windows tools only by absolute `System32` path (`system_exe()`); the `Runner` resolves bare names automatically. Never add a bare executable name that bypasses it, because elevated processes could execute a planted binary from the current or application directory.
 - Do not bypass platform, elevation, lock, or confirmation checks.
 - Do not promise that a repair is risk-free, guaranteed, or complete merely because a tool returned `success`.
 - Do not run multiple repair operations concurrently in one MCP server process.
+- Serve the MCP server over stdio only. Do not expose it over a network transport: its tools run with administrator privileges and have no caller authentication.
 - Do not request a reboot while a repair is active. The server's repair lock does not protect `reboot_system`; callers must enforce this sequencing.
 - This skill and repository are governed by a Personal and Internal Use License. Commercial redistribution, resale, sublicensing, and third-party service delivery require separate written permission. Previous MIT grants and third-party licenses remain governed by their own terms.
 
@@ -54,7 +56,7 @@ Select the narrowest relevant operation:
 
 - `run_network_repair`: Winsock/IP reset, DNS flush, adapter handling, service configuration, and scoped AppX behavior. Expect connectivity interruption and possible reboot requirement.
 - `run_update_repair`: verified update-service stop/start sequence and archive-based handling of update directories. Inspect archive and service events.
-- `run_time_repair`: Windows Time service registration/configuration, peer setup, resync attempts, and status output.
+- `run_time_repair`: Windows Time service registration/configuration, peer setup, resync attempts, and status output. Success is reported only when `w32tm /query /status` no longer shows `Leap Indicator: 3` or `Stratum: 0`; otherwise it retries (up to three attempts) and ends with a warning event.
 - `run_system_repair`: DISM component-store repair followed by SFC decoding and verdict events. Long-running and resource-intensive.
 - `run_disk_repair`: SMART best-effort reporting, online `chkdsk /scan`, and conditional repair/scheduling based on the returned result. Treat disk actions as high impact.
 - `reboot_system(confirm)`: separate destructive action. It is not a repair and is not protected by the repair lock. Use only after explicit, current approval and only when no repair is active.
@@ -82,6 +84,13 @@ Interpret statuses as follows:
 
 A nonzero subprocess result inside a repair can be represented by warning events while the top-level operation still returns `success`. Therefore, `success` is not proof that every subprocess succeeded. Read the event stream.
 
+Expected, non-fatal events on current Windows builds:
+
+- `sc config` access denied (code 5) on protected services such as `Dnscache`, `msiserver`, and `doSvc` is reported as an informational "protected by Windows" event, not a failure.
+- `netsh int ip reset` can return code 1 when a protected registry key refuses the reset while the other steps succeed. Its output is shown with an explanatory warning, and Windows asks for a restart to complete it.
+
+Treat any other `cmd_failed`, `cmd_missing`, or `cmd_timeout` event as meaningful.
+
 ### Phase 4: Verify and close
 
 1. Test the user's original symptom with a low-risk, relevant check.
@@ -107,7 +116,7 @@ Perform this sequence once per failed connection episode, inside this skill's ow
 1. **Classify the failure.** Capture the exact client error and determine whether failure occurred before server startup, during SDK import, during transport initialization, or during tool discovery/call. Do not infer a server defect from a caller/tool-schema mismatch.
 2. **Inspect registration and test transport.** Run `hermes mcp list`, identify the configured server name, and run `hermes mcp test <server-name>`. Inspect the exact result. A successful transport test is not proof that this chat session has registered the tools; verify that `detect_platform` is actually exposed in-session.
 3. **Verify the launch configuration.** Read the matching MCP configuration entry. Check the configured command, arguments, working directory, environment activation, and target file. Resolve the Python executable used by the server process; do not assume shell `python` is the same interpreter.
-4. **Verify runtime and import.** With the configured interpreter, check its version, installed `mcp` version, and `from mcp.server.fastmcp import FastMCP`. This repository declares `mcp>=1.28,<2`; it uses `FastMCP`, `@mcp.tool()`, and `mcp.run()`. Do not substitute `MCPServer` or guess an API path from another SDK generation.
+4. **Verify runtime and import.** With the configured interpreter, check its version, installed `mcp` version, and `from mcp.server.fastmcp import FastMCP`. This repository declares `mcp>=1.28,<2`; it uses `FastMCP`, `@mcp.tool()`, and `mcp.run(transport="stdio")`. Do not substitute `MCPServer` or guess an API path from another SDK generation.
 5. **Self-heal the isolated environment.** If the configured project environment lacks the declared dependency or has an incompatible version, run that environment's Python with `-m pip install -r <repository-root>/requirements.txt`. Do not install into system Python, alter global PATH/configuration, remove unrelated packages, use an arbitrary package source, or modify dependency constraints merely to suppress the error. If the MCP host points elsewhere, correct only that server entry to the verified interpreter and repository path when the client/configuration tools provide a supported, local edit mechanism.
 6. **Run non-mutating validation.** Run an import check using the configured interpreter, then run `python mcp_server.py --dump-schemas <temporary-path>`. Confirm the schema contains all seven expected tools: `detect_platform`, the five repair tools, and `reboot_system`. Delete the temporary output. Never invoke repair or reboot tools to test server startup.
 7. **Reload/reconnect once.** Use `hermes mcp test <server-name>` again after fixing the environment/config. If the server process must be restarted, use the host's documented reload/restart control if available; otherwise perform one bounded restart of the MCP server through the client configuration. Do not claim that `hermes mcp test` restarts the server or injects newly discovered tools into an already-running chat. Re-check the tool list and verify `detect_platform` is exposed in-session.
@@ -117,7 +126,7 @@ After connection recovery, do not automatically invoke `detect_platform` or a re
 
 ## MCP integration
 
-Run `mcp_server.py` with the Python MCP SDK v1.28+ (`mcp>=1.28,<2`). The server uses `mcp.server.fastmcp.FastMCP`, registers seven tools with `@mcp.tool()`, and serves them with `mcp.run()`. Do not substitute `MCPServer` from a different SDK generation.
+Run `mcp_server.py` with the Python MCP SDK v1.28+ (`mcp>=1.28,<2`). The server uses `mcp.server.fastmcp.FastMCP`, registers seven tools with `@mcp.tool()`, and serves them with `mcp.run(transport="stdio")`. Do not substitute `MCPServer` from a different SDK generation.
 
 To inspect the current function-calling schemas without starting a server:
 
@@ -125,13 +134,27 @@ To inspect the current function-calling schemas without starting a server:
 python mcp_server.py --dump-schemas tools.json
 ```
 
+Example client entry (Windows, elevated host; use the project environment's interpreter):
+
+```json
+{
+  "mcpServers": {
+    "windows-ltsc-repair": {
+      "command": "C:\\path\\to\\repo\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\path\\to\\repo\\mcp_server.py"]
+    }
+  }
+}
+```
+
+## Workflow playbooks
 
 ### Network connectivity
 
 1. `detect_platform`.
 2. Explain that connectivity may drop.
 3. Run `run_network_repair` once.
-4. Inspect adapter, service, AppX, and command events.
+4. Inspect adapter, service, AppX, and command events. Expect the protected-service and `netsh int ip reset` notes described above.
 5. Test connectivity independently.
 6. Request reboot approval only if the result/reported symptom justifies it and no repair is active.
 
@@ -147,7 +170,7 @@ python mcp_server.py --dump-schemas tools.json
 
 1. `detect_platform`.
 2. Run `run_time_repair`.
-3. Inspect peer configuration, resync attempts, and status output.
+3. Inspect peer configuration, resync attempts, and the final status output (`Leap Indicator`, `Stratum`, `Source`).
 4. Re-test time-dependent behavior independently.
 
 ### System corruption
@@ -206,7 +229,9 @@ ruff check . --output-format=github
 ruff format --check .
 ```
 
-If a check cannot run, report the exact blocker and do not call it passing. Before any commit, inspect `git diff --check`, the full diff, and staged paths. Do not stage `SKILL.md`; it is a local operator artifact and must remain untracked.
+CI pins `ruff` and the GitHub Actions commit SHAs; update those pins deliberately and together with the change that needs them.
+
+If a check cannot run, report the exact blocker and do not call it passing. Before any commit, inspect `git diff --check`, the full diff, and staged paths. `SKILL.md` is tracked and public: keep it free of local paths, hostnames, credentials, and machine-specific configuration.
 
 ## Version, evidence, and legal discipline
 
@@ -214,4 +239,4 @@ If a check cannot run, report the exact blocker and do not call it passing. Befo
 - The documented test count is a current repository fact only when freshly verified.
 - Do not call the repository “enterprise-grade,” “commercial,” “guaranteed,” or “production-ready” as a technical guarantee. Use those as product positioning only when accurate and qualified.
 - `LICENSE` is a source-available Personal and Internal Use License. It is not legal advice and cannot revoke prior grants or third-party rights.
-- Keep local-only skill content out of `git add`, commits, pushes, releases, and public repository pages.
+- Keep machine-specific or sensitive operator notes out of this file and out of commits, releases, and public repository pages.
