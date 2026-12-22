@@ -18,6 +18,10 @@
 | `run_time_repair` | Windows Time registration/synchronization | Check reported command outcomes and final status. |
 | `run_system_repair` | System file/component-store checks | May be long-running and resource-intensive. |
 | `run_disk_repair` | Disk health checks and conditional scheduling | Follow returned events; do not assume a scan scheduled or completed. |
+| `run_spooler_repair` | Print Spooler repair | Discards pending print jobs; only `.SPL`/`.SHD` files are removed after the service stops. |
+| `run_smb_repair` | File sharing services and name caches | Restores stock service modes; never edits firewall or SMB settings. |
+| `diagnose_system(include_events)` | Read-only health snapshot with findings | Never changes the system. Run it before proposing any repair; follow `recommended_repairs`. |
+| `analyze_crashes` | Read-only blue-screen / unexpected-shutdown analysis | Stop codes, likely causes and crash-dump files. |
 | `reboot_system(confirm)` | Request a system restart | Only call with `confirm: true` after explicit, current operator approval. |
 
 The reboot tool is not covered by the repair lock. Never request a reboot while a repair is active; the caller must enforce this sequencing.
@@ -51,7 +55,7 @@ A reboot can lose unsaved work and disrupt remote access. Explain the consequenc
 
 ## GUI workflow
 
-The desktop app provides network, update, time, system, disk, and reboot controls. Its log records events and supports English/Arabic display. Review the log and test the requested outcome after each operation. Don't start a second repair while the first is active.
+The desktop app provides network, update, time, system, disk, print, file-sharing, scan/report, and reboot controls. **Quick System Scan** runs the read-only diagnostics and logs prioritized findings; **Health Report** does the same and saves a self-contained HTML report to the Desktop (opened automatically). Its log records events and supports English/Arabic display. Review the log and test the requested outcome after each operation. Don't start a second repair while the first is active.
 
 ## Troubleshooting sequence
 

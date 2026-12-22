@@ -191,6 +191,8 @@ def is_read_only(cmd):
         return bool(args) and args[0] in ("query", "qc")
     if exe == "w32tm":
         return bool(args) and args[0] == "/query"
+    if exe == "wevtutil":
+        return bool(args) and args[0] == "qe"
     if exe == "powershell":
         script = str(cmd[-1]).strip()
         return script.lower().startswith(_READ_ONLY_PS_PREFIXES) and not (
@@ -283,6 +285,13 @@ class Runner:
         if not result.ok and report:
             self.note("cmd_failed", (result.rc, fmt_cmd(cmd)), "warn")
         return result
+
+    def query(self, cmd, timeout=60):
+        """Run a command only if it is positively read-only; anything else
+        is refused. Used by diagnostics, which must never change the system."""
+        if not is_read_only(cmd):
+            return CmdResult(None, "", "refused: not a read-only command")
+        return self.run(cmd, timeout=timeout, report=False)
 
     def run_stream(self, cmd, timeout=3600, on_line=None):
         """Run a long command (DISM/SFC/CHKDSK) and stream stdout lines

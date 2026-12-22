@@ -256,11 +256,13 @@ def systemroot():
 _SYSTEM_TOOLS = {
     "chkdsk": ("System32", "chkdsk.exe"),
     "ipconfig": ("System32", "ipconfig.exe"),
+    "nbtstat": ("System32", "nbtstat.exe"),
     "netsh": ("System32", "netsh.exe"),
     "sc": ("System32", "sc.exe"),
     "sfc": ("System32", "sfc.exe"),
     "shutdown": ("System32", "shutdown.exe"),
     "w32tm": ("System32", "w32tm.exe"),
+    "wevtutil": ("System32", "wevtutil.exe"),
     "wmic": ("System32", "wbem", "wmic.exe"),
     "powershell": ("System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
 }

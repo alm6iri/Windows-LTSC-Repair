@@ -14,10 +14,17 @@ repair_core/
   time_repair.py            Windows Time registration and resync
   system_repair.py          DISM/SFC flow and output decoding
   disk_repair.py            SMART/CHKDSK flow and conditional scheduling
+  spooler_repair.py         Print Spooler queue cleanup and restart
+  smb_repair.py             file-sharing service modes and name-cache purge
+  diagnostics.py            read-only health snapshot, event log and crash analysis
+  report.py                 self-contained HTML health report (EN/AR)
+  registry.py               repair operation registry shared by CLI and MCP
   eventlog.py               thread-safe event storage and file mirror
   strings.py                Arabic/English message tables
   __init__.py               engine version and package exports
 tests/test_core.py          cross-platform unit and invariant tests
+tests/test_diagnostics.py   diagnostics, report, CLI, spooler and SMB tests
+cli.py                      command-line interface (scripting / silent use)
 tests/mutation_audit.py     mutation regression harness
 ```
 
