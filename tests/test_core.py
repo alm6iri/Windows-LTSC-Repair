@@ -1617,6 +1617,26 @@ class TestDryRunAndRestorePoint(unittest.TestCase):
             ("restore_failed", ("System Restore is disabled",), "warn"),
         )
 
+    def test_restore_point_command_shape_and_safety(self):
+        """Exact argv and script guards for the only mutating command added."""
+        fake = FakeRunner()
+        with mock.patch.object(
+            FakeRunner, "run", return_value=CmdResult(0, "RP_OK", "")
+        ) as run:
+            restore_point.create(fake)
+        argv = run.call_args.args[0]
+        self.assertEqual(
+            argv[:5],
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"],
+        )
+        script = argv[5]
+        self.assertIn("Checkpoint-Computer -Description 'Windows-LTSC-Repair'", script)
+        self.assertIn("-RestorePointType MODIFY_SETTINGS", script)
+        self.assertIn("-WarningAction Stop", script)
+        self.assertIn("Get-ComputerRestorePoint", script)
+        self.assertNotIn("Enable-ComputerRestore", script)
+        self.assertEqual(run.call_args.kwargs["timeout"], 300)
+
     def test_restore_point_is_only_planned_in_dry_run(self):
         runner = Runner(lambda *_a: None, dry_run=True)
         with mock.patch("subprocess.run") as run:
