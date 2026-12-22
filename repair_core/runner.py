@@ -31,6 +31,8 @@ import time
 
 from .platform_info import system_exe
 
+_ACCESS_DENIED = 5  # ERROR_ACCESS_DENIED
+
 # 0x08000000 = CREATE_NO_WINDOW (Windows-only constant)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -383,7 +385,16 @@ class Runner:
     def set_start_mode(self, name, mode):
         """Configure a service start mode via `sc config name start= mode`
         (note: sc requires the token `start=` followed by the value)."""
-        return self.run(["sc", "config", name, "start=", mode], timeout=30).ok
+        cmd = ["sc", "config", name, "start=", mode]
+        self._raw(fmt_cmd(cmd), "cmd")
+        result = self.run(cmd, timeout=30, report=False)
+        if result.rc == _ACCESS_DENIED:
+            # Protected services (e.g. Dnscache, msiserver, doSvc) refuse
+            # reconfiguration even for administrators; this is expected.
+            self.note("svc_protected", (name,))
+        elif not result.ok and result.rc is not None:
+            self.note("cmd_failed", (result.rc, fmt_cmd(cmd)), "warn")
+        return result.ok
 
     # ------------------------------------------------------------ filesystem
     def rename_dir(self, path, suffix=".bak"):

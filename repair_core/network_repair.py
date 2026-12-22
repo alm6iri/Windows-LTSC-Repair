@@ -125,10 +125,16 @@ def repair(runner, info=None):
     runner.run(["netsh", "winsock", "reset"], timeout=60)
 
     runner.note("net_ip_reset")
-    runner.run(
+    ip_reset = runner.run(
         ["netsh", "int", "ip", "reset", os.path.join(root, "resetlog_netsh_ip.txt")],
         timeout=60,
+        report=False,
     )
+    if not ip_reset.ok and ip_reset.rc is not None:
+        for line in (ip_reset.out or "").splitlines():
+            if line.strip():
+                runner.raw("    " + line.strip())
+        runner.note("net_ip_reset_partial", (ip_reset.rc,), "warn")
 
     runner.note("net_flushdns")
     runner.run(["ipconfig", "/flushdns"], timeout=60)

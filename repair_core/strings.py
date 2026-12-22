@@ -88,6 +88,9 @@ STRINGS = {
         "cmd_timeout": "انتهت المهلة الزمنية للأمر بعد {1} ثانية: {0}",
         "cmd_missing": "تعذر تشغيل الأمر: {0} — السبب: {1}",
         "cmd_failed": "فشل الأمر (رمز {0}): {1}",
+        "svc_protected": "الخدمة {0} محمية من النظام ولا يمكن تغيير نوع تشغيلها (متوقع) - تم تخطيها.",
+        "net_ip_reset_partial": "أعاد netsh رمز {0}: تتعذر إعادة ضبط بعض مفاتيح IP المحمية؛ تمت بقية الخطوات (انظر السجل أعلاه).",
+        "time_not_synced": "أمر المزامنة نجح لكن الخدمة لا تزال غير متزامنة - ستُعاد المحاولة.",
         "service_stop_timeout": "تعذر إيقاف الخدمة خلال المهلة: {0}",
         "service_start_failed": "تعذر تشغيل الخدمة (قد تكون من النوع اليدوي بلا مهام): {0}",
         # ---- reboot dialog -----------------------------------------------------------
@@ -187,6 +190,9 @@ STRINGS = {
         "cmd_timeout": "Command timed out after {1}s: {0}",
         "cmd_missing": "Could not launch command: {0} — reason: {1}",
         "cmd_failed": "Command failed (code {0}): {1}",
+        "svc_protected": "Service {0} is protected by Windows and its start type cannot be changed (expected) - skipped.",
+        "net_ip_reset_partial": "netsh returned code {0}: some protected IP registry keys cannot be reset; the remaining steps completed (see output above).",
+        "time_not_synced": "The resync command succeeded but the service is still not synchronized - retrying.",
         "service_stop_timeout": "Service could not be stopped in time: {0}",
         "service_start_failed": "Service could not be started (may be on-demand with no tasks): {0}",
         # ---- reboot dialog -----------------------------------------------------------
