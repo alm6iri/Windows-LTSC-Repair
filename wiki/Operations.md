@@ -20,7 +20,7 @@
 | `run_disk_repair` | Disk health checks and conditional scheduling | Follow returned events; do not assume a scan scheduled or completed. |
 | `run_spooler_repair` | Print Spooler repair | Discards pending print jobs; only `.SPL`/`.SHD` files are removed after the service stops. |
 | `run_smb_repair` | File sharing services and name caches | Restores stock service modes; never edits firewall or SMB settings. |
-| `diagnose_system(include_events)` | Read-only health snapshot with findings | Never changes the system. Run it before proposing any repair; follow `recommended_repairs`. |
+| `diagnose_system(include_events)` | Read-only health snapshot with findings | Never changes the system. Run it before proposing any repair; follow `recommended_tools`. |
 | `analyze_crashes` | Read-only blue-screen / unexpected-shutdown analysis | Stop codes, likely causes and crash-dump files. |
 | `reboot_system(confirm)` | Request a system restart | Only call with `confirm: true` after explicit, current operator approval. |
 

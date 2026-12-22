@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime
 
 from . import platform_info
-from .platform_info import service_exists
+from .platform_info import service_exists, service_start_type
 from .runner import Runner
 from .time_repair import _unsynchronized
 
@@ -135,16 +135,7 @@ def _disks():
 
 
 def _start_type(name):
-    """Service start type from the registry (2=auto, 3=manual, 4=disabled)."""
-    if winreg is None:
-        return None
-    try:
-        with winreg.OpenKey(
-            winreg.HKEY_LOCAL_MACHINE, rf"SYSTEM\CurrentControlSet\Services\{name}"
-        ) as key:
-            return int(winreg.QueryValueEx(key, "Start")[0])
-    except (OSError, ValueError):
-        return None
+    return service_start_type(name)
 
 
 def _services(runner):
@@ -193,7 +184,9 @@ def _pending_reboot():
 
 def _uptime_days():
     try:
-        return round(ctypes.windll.kernel32.GetTickCount64() / 86_400_000, 1)
+        tick = ctypes.windll.kernel32.GetTickCount64
+        tick.restype = ctypes.c_ulonglong
+        return round(tick() / 86_400_000, 1)
     except (AttributeError, OSError):
         return None
 
@@ -249,12 +242,15 @@ def parse_events(xml_text):
             if (item.text or "").strip()
         ]
         message = (event.findtext(f"{_NS}RenderingInfo/{_NS}Message") or "").strip()
+        stamp = (
+            (created.get("SystemTime") if created is not None else "")
+            .replace("T", " ")
+            .split(".")[0]
+            .rstrip("Z")
+        )
         events.append(
             {
-                "time": (created.get("SystemTime") if created is not None else "")
-                .replace("T", " ")
-                .split(".")[0]
-                .rstrip("Z"),
+                "time": f"{stamp} UTC" if stamp else "",
                 "provider": provider.get("Name") if provider is not None else "",
                 "id": event_id.strip(),
                 "level": _LEVELS.get(level.strip(), level.strip() or "info"),
@@ -315,7 +311,7 @@ def analyze(snapshot):
                     svc.get("fix"),
                 )
             )
-        elif start == 2 and state != "RUNNING":
+        elif start == 2 and state not in ("RUNNING", "UNKNOWN"):
             findings.append(
                 _finding(
                     "high",
@@ -433,7 +429,8 @@ def analyze_crashes(runner=None, limit=20):
     xpath = (
         "*[System[(EventID=1001 and Provider[@Name='Microsoft-Windows-WER-"
         "SystemErrorReporting']) or (EventID=41 and Provider[@Name="
-        "'Microsoft-Windows-Kernel-Power']) or EventID=6008]]"
+        "'Microsoft-Windows-Kernel-Power']) or EventID=6008]"
+        " and TimeCreated[timediff(@SystemTime) <= 604800000]]"
     )
     events = _query_events(runner, xpath, limit)
     if events is None:

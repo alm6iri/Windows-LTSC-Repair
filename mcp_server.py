@@ -327,15 +327,20 @@ def _read_only_tool(tool: str, produce) -> dict[str, Any]:
                 "engine_version": CORE_VERSION,
                 "error": "This tool only works on Windows hosts.",
             }
-        return {
+        result = produce(info)
+        response = {
             "tool": tool,
             "status": "success",
             "engine_version": CORE_VERSION,
             "duration_seconds": round(time.time() - started, 1),
             "target_system": info.summary(),
             "is_admin": _is_admin(),
-            "result": produce(info),
+            "result": result,
         }
+        if isinstance(result, dict) and result.get("available") is False:
+            response["status"] = "failed"
+            response["error"] = "Event log unavailable (administrator rights needed?)."
+        return response
     except Exception as exc:  # noqa: BLE001 - structured failure for the agent
         return {
             "tool": tool,
@@ -345,10 +350,20 @@ def _read_only_tool(tool: str, produce) -> dict[str, Any]:
         }
 
 
+def _with_tool_names(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Add the MCP tool name for every suggested repair id."""
+    snapshot["recommended_tools"] = [
+        f"run_{name}_repair" for name in snapshot.get("recommended_repairs", [])
+    ]
+    return snapshot
+
+
 def _diagnose_system(include_events: bool = True) -> dict[str, Any]:
     return _read_only_tool(
         "diagnose_system",
-        lambda info: diagnostics.collect(info, include_events=include_events),
+        lambda info: _with_tool_names(
+            diagnostics.collect(info, include_events=include_events)
+        ),
     )
 
 

@@ -59,6 +59,9 @@ class Recorder:
     def stop_service(self, name, timeout=30):
         return True
 
+    def service_state(self, name):
+        return "STOPPED"
+
     def delete_path(self, path):
         self.deleted.append(path)
         return True
@@ -72,7 +75,7 @@ class TestEventParsing(unittest.TestCase):
         self.assertEqual(events[0]["provider"], "Disk")
         self.assertEqual(events[0]["id"], "7")
         self.assertEqual(events[0]["level"], "error")
-        self.assertEqual(events[0]["time"], "2026-12-20 10:11:12")
+        self.assertEqual(events[0]["time"], "2026-12-20 10:11:12 UTC")
 
     def test_parse_events_tolerates_garbage(self):
         self.assertEqual(diagnostics.parse_events(""), [])
@@ -174,6 +177,28 @@ class TestReadOnlyGuard(unittest.TestCase):
         self.assertFalse(runner_mod.is_read_only(["wevtutil", "cl", "System"]))
         self.assertFalse(runner_mod.is_read_only(["wevtutil", "sl", "System"]))
 
+    def test_bookmark_saving_and_powershell_chaining_are_not_read_only(self):
+        self.assertFalse(
+            runner_mod.is_read_only(["wevtutil", "qe", "System", "/sbm:C:\\x"])
+        )
+        for script in (
+            "Get-PhysicalDisk; [IO.File]::Delete('x')",
+            "Get-PhysicalDisk | rm x",
+            "Get-PhysicalDisk > out.txt",
+        ):
+            self.assertFalse(
+                runner_mod.is_read_only(["powershell", "-Command", script]), script
+            )
+        self.assertTrue(
+            runner_mod.is_read_only(
+                [
+                    "powershell",
+                    "-Command",
+                    "Get-PhysicalDisk | ForEach-Object { $_.FriendlyName }",
+                ]
+            )
+        )
+
     def test_wevtutil_is_pinned_to_system32(self):
         with (
             mock.patch.object(platform_info, "IS_WINDOWS", True),
@@ -207,6 +232,31 @@ class TestSpoolerAndSmb(unittest.TestCase):
             spooler_repair.repair(rec)
         self.assertEqual(rec.deleted, [])
         self.assertIn("spool_stop_failed", rec.notes)
+
+    def test_spooler_leaves_queue_when_state_is_not_confirmed_stopped(self):
+        rec = Recorder()
+        rec.service_state = lambda name: None
+        with (
+            mock.patch.object(spooler_repair, "service_exists", return_value=True),
+            mock.patch.object(spooler_repair, "_queue_dir", return_value="x"),
+        ):
+            spooler_repair.repair(rec)
+        self.assertEqual(rec.deleted, [])
+        self.assertIn("spool_stop_failed", rec.notes)
+
+    def test_disabled_services_are_not_re_enabled(self):
+        rec = Recorder()
+        with (
+            mock.patch.object(spooler_repair, "service_exists", return_value=True),
+            mock.patch.object(smb_repair, "service_exists", return_value=True),
+            mock.patch.object(spooler_repair, "service_start_type", return_value=4),
+            mock.patch.object(smb_repair, "service_start_type", return_value=4),
+        ):
+            spooler_repair.repair(rec)
+            smb_repair.repair(rec)
+        self.assertEqual((rec.modes, rec.started, rec.deleted), ([], [], []))
+        self.assertIn("spool_disabled", rec.notes)
+        self.assertEqual(rec.notes.count("smb_disabled"), 3)
 
     def test_spooler_skipped_when_not_installed(self):
         rec = Recorder()
@@ -255,6 +305,28 @@ class TestSpoolerAndSmb(unittest.TestCase):
         for argv in launched:
             self.assertTrue(runner_mod.is_read_only(argv), argv)
         self.assertIn("dry_run_delete", events)
+
+
+class TestAnalysisAccuracy(unittest.TestCase):
+    def test_unreadable_service_state_is_not_a_failure(self):
+        snapshot = {
+            "services": [
+                {
+                    "name": "Spooler",
+                    "state": "UNKNOWN",
+                    "start_type": 2,
+                    "fix": "spooler",
+                }
+            ]
+        }
+        self.assertEqual(diagnostics.analyze(snapshot), [])
+
+    def test_crash_query_is_limited_to_the_last_week(self):
+        seen = []
+        runner = Runner(lambda *a, **k: None)
+        runner.query = lambda cmd, timeout=60: seen.append(cmd) or CmdResult(0, "")
+        diagnostics.analyze_crashes(runner)
+        self.assertIn("604800000", " ".join(seen[0]))
 
 
 class TestReport(unittest.TestCase):
@@ -334,10 +406,54 @@ class TestCli(unittest.TestCase):
         self.assertTrue(module.repair.call_args[0][0].dry_run)
 
     def test_unsupported_platform_and_unknown_name(self):
-        self.assertEqual(cli.main(["repair", "time", "--dry-run"]), cli.EXIT_PLATFORM)
+        with mock.patch.object(cli.platform_info, "detect", return_value=WindowsInfo()):
+            self.assertEqual(
+                cli.main(["repair", "time", "--dry-run"]), cli.EXIT_PLATFORM
+            )
         with self.assertRaises(SystemExit) as caught:
             cli.main(["repair", "nonsense"])
         self.assertEqual(caught.exception.code, 2)
+
+    def test_lang_is_accepted_after_the_subcommand(self):
+        args = cli.build_parser().parse_args(["report", "--lang", "AR"])
+        self.assertEqual(args.lang, "AR")
+
+    def test_json_crash_check_keeps_failure_exit_code(self):
+        unavailable = {"available": False, "crashes": [], "minidumps": []}
+        with (
+            mock.patch.object(cli, "_out"),
+            mock.patch.object(
+                cli.diagnostics, "analyze_crashes", return_value=unavailable
+            ),
+        ):
+            self.assertEqual(cli.main(["crashes", "--json"]), cli.EXIT_FAIL)
+
+    def test_restore_point_once_and_warning_fails_the_run(self):
+        calls = []
+
+        class Mod:
+            @staticmethod
+            def repair(runner, info=None):
+                runner.note("cmd_failed", (1, "x"), "warn")
+                return {"reboot_required": False}
+
+        fake = {
+            "time": (Mod, "time_start", "time_end"),
+            "smb": (Mod, "smb_start", "smb_end"),
+        }
+        with (
+            mock.patch.object(cli, "REPAIRS", fake),
+            mock.patch.object(cli, "_is_admin", return_value=True),
+            mock.patch.object(cli, "_out"),
+            mock.patch.object(
+                cli.platform_info, "detect", return_value=mock.Mock(available=True)
+            ),
+            mock.patch.object(
+                cli.restore_point, "create", side_effect=lambda r: calls.append(1)
+            ),
+        ):
+            code = cli.main(["repair", "time", "smb", "--yes", "--restore-point"])
+        self.assertEqual((len(calls), code), (1, cli.EXIT_FAIL))
 
     def test_report_command_writes_file(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -371,7 +487,10 @@ class TestWiring(unittest.TestCase):
         )
 
     def test_mcp_diagnostics_never_raise_off_windows(self):
-        result = mcp_server._diagnose_system()
+        with mock.patch.object(
+            mcp_server.platform_info, "detect", return_value=WindowsInfo()
+        ):
+            result = mcp_server._diagnose_system()
         self.assertEqual(result["status"], "blocked")
         with (
             mock.patch.object(mcp_server.platform_info, "detect") as detect,

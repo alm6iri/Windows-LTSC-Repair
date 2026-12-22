@@ -12,6 +12,7 @@ Use the browser's Print -> Save as PDF for a PDF copy.
 
 import html
 import os
+import tempfile
 import time
 
 from .eventlog import default_log_path
@@ -124,7 +125,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{padding:6px 8px;border-bottom:1px solid #e3e7ee;text-align:start;vertical-align:top}
 th{background:#eef2f8}
 .badge{display:inline-block;padding:2px 10px;border-radius:12px;color:#fff;font-size:12px}
-.high{background:#d62828}.medium{background:#f77f00}.low{background:#6c9a1f}
+.high{background:#b71c1c}.medium{background:#ffb74d;color:#1a1a1a}.low{background:#c8e6c9;color:#1a1a1a}
 .info{background:#457b9d}
 .bar{background:#e3e7ee;border-radius:6px;height:12px;overflow:hidden}
 .bar i{display:block;height:100%;background:#2a9d8f}
@@ -298,15 +299,19 @@ def default_report_path():
 def save_report(content, path=None):
     """Atomically write the report; returns the path, or None on failure."""
     path = path or default_report_path()
-    temporary = path + ".tmp"
+    temporary = None
     try:
-        with open(temporary, "w", encoding="utf-8") as handle:
-            handle.write(content)
+        # A unique, exclusively created temp file never follows a planted link.
+        handle, temporary = tempfile.mkstemp(
+            dir=os.path.dirname(os.path.abspath(path)), suffix=".tmp"
+        )
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(content)
         os.replace(temporary, path)
         return path
     except OSError:
         try:
-            if os.path.exists(temporary):
+            if temporary and os.path.exists(temporary):
                 os.remove(temporary)
         except OSError:
             pass

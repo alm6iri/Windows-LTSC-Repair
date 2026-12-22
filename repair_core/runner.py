@@ -178,6 +178,14 @@ _PS_WRITE_VERB = re.compile(
 )
 
 
+# Statement separators, call operators, .NET/static member access and
+# invocation helpers have no place in a read-only probe.
+_PS_UNSAFE_SYNTAX = re.compile(
+    r"[;&`>]|::|\[[a-z.]+\]|\binvoke-|\b(iex|out-file|del|erase|rm|ri|rd|rmdir|ni|mi|mv|move|cp|copy|sc|ac)\b",
+    re.IGNORECASE,
+)
+
+
 def is_read_only(cmd):
     """True only for commands known to inspect without changing anything.
 
@@ -192,11 +200,18 @@ def is_read_only(cmd):
     if exe == "w32tm":
         return bool(args) and args[0] == "/query"
     if exe == "wevtutil":
-        return bool(args) and args[0] == "qe"
+        # /sbm and /savebookmark write a bookmark file.
+        return (
+            bool(args)
+            and args[0] == "qe"
+            and not any(a.startswith(("/sbm", "/savebookmark")) for a in args)
+        )
     if exe == "powershell":
         script = str(cmd[-1]).strip()
-        return script.lower().startswith(_READ_ONLY_PS_PREFIXES) and not (
-            _PS_WRITE_VERB.search(script)
+        return (
+            script.lower().startswith(_READ_ONLY_PS_PREFIXES)
+            and not _PS_WRITE_VERB.search(script)
+            and not _PS_UNSAFE_SYNTAX.search(script)
         )
     return False
 

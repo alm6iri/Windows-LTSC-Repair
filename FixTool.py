@@ -205,7 +205,12 @@ class WindowsRepairApp:
         s = self.s
         ctk = self.ctk
         self.root.title(self._window_title())
-        self.root.geometry("1040x760")
+        width, height = 1040, 800
+        try:  # never taller than the screen (e.g. 768 px laptops)
+            height = min(height, self.root.winfo_screenheight() - 80)
+        except Exception:  # noqa: BLE001, S110 - mock/headless roots
+            pass
+        self.root.geometry(f"{width}x{max(height, 600)}")
         self.root.resizable(False, False)
 
         # ---- header banner ----
@@ -268,7 +273,7 @@ class WindowsRepairApp:
                 hover_color=hover,
                 text_color=text_color,
                 font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
-                height=34,
+                height=30,
                 corner_radius=8,
                 command=cmd,
             )
@@ -346,15 +351,15 @@ class WindowsRepairApp:
             self.btn_spool,
             self.btn_smb,
         ):
-            btn.pack(pady=(6, 0), **pad)
-        section("sec_tools").pack(pady=(14, 0), **pad)
-        self.btn_diag.pack(pady=(6, 0), **pad)
-        self.btn_report.pack(pady=(6, 0), **pad)
-        section("sec_options").pack(pady=(14, 0), **pad)
-        self.chk_dry_run.pack(pady=(8, 0), padx=18, anchor="w")
-        self.chk_restore.pack(pady=(8, 0), padx=18, anchor="w")
-        self.btn_lang.pack(pady=(16, 0), **pad)
-        self.btn_reboot.pack(pady=(8, 12), **pad)
+            btn.pack(pady=(4, 0), **pad)
+        section("sec_tools").pack(pady=(10, 0), **pad)
+        self.btn_diag.pack(pady=(4, 0), **pad)
+        self.btn_report.pack(pady=(4, 0), **pad)
+        section("sec_options").pack(pady=(10, 0), **pad)
+        self.chk_dry_run.pack(pady=(6, 0), padx=18, anchor="w")
+        self.chk_restore.pack(pady=(6, 0), padx=18, anchor="w")
+        self.btn_lang.pack(pady=(12, 0), **pad)
+        self.btn_reboot.pack(pady=(6, 10), **pad)
 
         self._action_buttons = [
             self.btn_net,
@@ -520,6 +525,8 @@ class WindowsRepairApp:
         # The reboot button is ALSO gated: rebooting mid-repair (e.g.
         # while an archive rename is in flight) must not be possible.
         self.btn_reboot.configure(state=state)
+        # Switching language mid-operation would mix both languages in the log.
+        self.btn_lang.configure(state=state)
         self.status_label.configure(
             text=self.s["status_busy"] if busy else self.s["status_ready"],
             text_color="#E5C07B" if busy else "#98C379",
@@ -565,28 +572,38 @@ class WindowsRepairApp:
             return
         self._set_busy(True)
         self.log.add("diag_start")
+        lang, strings = self.lang, self.s  # fixed for the whole scan
 
         def work():
             try:
                 data = diagnostics.collect(self.info)
                 findings = data.get("findings") or []
+                notes = data.get("notes") or []
                 for item in findings:
                     level = "warn" if item["severity"] in ("high", "medium") else "info"
                     self.log.add(
                         "diag_finding",
-                        (item["severity"].upper(), item[self.lang.lower()]),
+                        (item["severity"].upper(), item[lang.lower()]),
                         level=level,
                     )
-                if not findings:
+                for note in notes:
+                    self.log.add("diag_note", (note,), level="warn")
+                if not findings and not notes:
                     self.log.add("diag_clean")
                 if data.get("recommended_repairs"):
+                    names = report.REPAIR_NAMES[lang]
                     self.log.add(
-                        "diag_recommend", (", ".join(data["recommended_repairs"]),)
+                        "diag_recommend",
+                        (
+                            ", ".join(
+                                names.get(r, r) for r in data["recommended_repairs"]
+                            ),
+                        ),
                     )
                 self.log.add("diag_done", (len(findings),))
                 if make_report:
                     page = report.render_html(
-                        data, self.lang, self.log.render(self.s, self.log.entries[:])
+                        data, lang, self.log.render(strings, self.log.entries[:])
                     )
                     path = report.save_report(page)
                     if path:
