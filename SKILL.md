@@ -63,7 +63,7 @@ Select the narrowest relevant operation:
 - `run_disk_repair`: SMART best-effort reporting, online `chkdsk /scan`, and conditional repair/scheduling based on the returned result. Treat disk actions as high impact.
 - `run_spooler_repair`: stops the Print Spooler, deletes only stuck `.SPL`/`.SHD` job files, restores the stock start mode and restarts it. Pending print jobs are discarded.
 - `run_smb_repair`: restores stock start modes of `LanmanWorkstation`/`LanmanServer`/`lmhosts` and purges the NetBIOS and DNS caches. It never edits firewall rules or SMB settings.
-- `diagnose_system(include_events)` and `analyze_crashes`: strictly read-only. Prefer them in Phase 1 and follow the returned `recommended_repairs` instead of guessing.
+- `diagnose_system(include_events)` and `analyze_crashes`: strictly read-only. Prefer them in Phase 1 and follow the returned `recommended_tools` (the MCP tool names for `recommended_repairs`) instead of guessing.
 - `reboot_system(confirm)`: separate destructive action. It is not a repair and is not protected by the repair lock. Use only after explicit, current approval and only when no repair is active.
 
 ### Phase 3: Interpret the response

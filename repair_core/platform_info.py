@@ -213,6 +213,20 @@ def detect():
     return info
 
 
+def service_start_type(name):
+    """Service start type from the registry (2=auto, 3=manual, 4=disabled),
+    or None when it cannot be read."""
+    if winreg is None:
+        return None
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, rf"SYSTEM\CurrentControlSet\Services\{name}"
+        ) as key:
+            return int(winreg.QueryValueEx(key, "Start")[0])
+    except (OSError, ValueError):
+        return None
+
+
 def service_exists(name):
     """True when a service/driver key exists under HKLM Services.
     Registry-based (no console spawn, no flicker, works on every build).

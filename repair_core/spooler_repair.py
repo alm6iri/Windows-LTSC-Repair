@@ -12,7 +12,7 @@ are removed, and only after the service is verifiably stopped.
 import os
 
 from . import platform_info
-from .platform_info import service_exists
+from .platform_info import service_exists, service_start_type
 
 _JOB_SUFFIXES = (".spl", ".shd")
 
@@ -25,7 +25,7 @@ def _job_files(folder):
     try:
         names = sorted(os.listdir(folder))
     except OSError:
-        return []
+        return None
     return [
         os.path.join(folder, name)
         for name in names
@@ -39,13 +39,24 @@ def repair(runner, info=None):
         runner.note("spool_missing", (), "warn")
         return {"reboot_required": False}
 
+    if service_start_type("Spooler") == 4:
+        # An administrator disabled it on purpose (e.g. PrintNightmare hardening).
+        runner.note("spool_disabled", (), "warn")
+        return {"reboot_required": False}
+
     runner.note("spool_stopping")
-    if not runner.stop_service("Spooler", timeout=30):
+    stopped = runner.stop_service("Spooler", timeout=30)
+    if not getattr(runner, "dry_run", False):
+        # stop_service also answers True when the state is unreadable.
+        stopped = stopped and runner.service_state("Spooler") == "STOPPED"
+    if not stopped:
         runner.note("spool_stop_failed", (), "warn")
         return {"reboot_required": False}
 
     jobs = _job_files(_queue_dir())
-    if not jobs:
+    if jobs is None:
+        runner.note("spool_list_failed", (), "warn")
+    elif not jobs:
         runner.note("spool_queue_empty")
     else:
         runner.note("spool_clearing", (len(jobs),))
