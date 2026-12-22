@@ -16,6 +16,7 @@ so we capture raw bytes and decode defensively.
 import os
 
 from . import platform_info
+from .runner import is_dry_run
 
 _SFC_OK = "did not find any integrity violations"
 _SFC_FIXED = "successfully repaired"
@@ -75,7 +76,9 @@ def repair(runner, info=None):
             timeout=3600,
             on_line=lambda line: runner.raw("    " + line),
         )
-        if rc == 0:
+        if is_dry_run(runner):
+            pass
+        elif rc == 0:
             runner.note("dism_ok")
         else:
             # Non-fatal: SFC can still repair in-place; report and continue.
@@ -91,6 +94,8 @@ def repair(runner, info=None):
     if not os.path.isfile(sfc):
         sfc = "sfc"
     rc, data = runner.run_bytes([sfc, "/scannow"], timeout=3600)
+    if is_dry_run(runner):
+        return {"reboot_required": False}
     output = _decode_sfc(data)
 
     verdict_key = "sfc_unknown"

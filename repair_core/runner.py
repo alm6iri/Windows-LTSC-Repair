@@ -19,6 +19,7 @@ Design goals:
 import ctypes
 import glob
 import locale
+import ntpath
 import os
 import re
 import shutil
@@ -170,6 +171,40 @@ def _resolve(cmd):
     return cmd
 
 
+_READ_ONLY_PS_PREFIXES = ("get-physicaldisk", "if (get-appxpackage")
+_PS_WRITE_VERB = re.compile(
+    r"\b(add|checkpoint|disable|enable|new|register|remove|restart|set|start|stop)-",
+    re.IGNORECASE,
+)
+
+
+def is_read_only(cmd):
+    """True only for commands known to inspect without changing anything.
+
+    Default-deny on purpose: a dry run must never execute a command that
+    this function does not positively recognize as read-only."""
+    if not isinstance(cmd, (list, tuple)) or not cmd:
+        return False
+    exe = ntpath.basename(str(cmd[0])).lower().removesuffix(".exe")
+    args = [str(a).lower() for a in cmd[1:]]
+    if exe == "sc":
+        return bool(args) and args[0] in ("query", "qc")
+    if exe == "w32tm":
+        return bool(args) and args[0] == "/query"
+    if exe == "powershell":
+        script = str(cmd[-1]).strip()
+        return script.lower().startswith(_READ_ONLY_PS_PREFIXES) and not (
+            _PS_WRITE_VERB.search(script)
+        )
+    return False
+
+
+def is_dry_run(runner):
+    """Whether ``runner`` is a preview-only runner (duck-typed so test
+    doubles without the attribute behave as real runs)."""
+    return bool(getattr(runner, "dry_run", False))
+
+
 def fmt_cmd(cmd):
     """Human-readable one-line rendering of an argv list (or raw string)."""
     if isinstance(cmd, str):
@@ -183,12 +218,24 @@ class Runner:
     ``on_event(key, params, raw, level)`` is called from worker threads.
     """
 
-    def __init__(self, on_event):
+    def __init__(self, on_event, dry_run=False):
         self.on_event = on_event
+        # Preview mode: read-only inspection still runs; every command or
+        # filesystem/service change is only reported ("would run ...").
+        self.dry_run = dry_run
+        self._previewed = set()
 
     # ------------------------------------------------------------------ events
     def note(self, key, params=(), level="info"):
         self.on_event(key, tuple(params), None, level)
+
+    def _preview(self, key, params):
+        """Report a planned step once per run (modules legitimately stop
+        the same service in two passes; the plan should list it once)."""
+        marker = (key, tuple(params))
+        if marker not in self._previewed:
+            self._previewed.add(marker)
+            self.note(key, params)
 
     def _raw(self, text, level="info"):
         self.on_event(None, (), text, level)
@@ -201,6 +248,9 @@ class Runner:
     def run(self, cmd, timeout=120, report=True, input=None):
         """Run a command, capture output, never raise. Returns CmdResult.
         ``input`` pipes stdin (used to answer CHKDSK's Y/N reboot prompt)."""
+        if self.dry_run and not is_read_only(cmd):
+            self.note("dry_run_cmd", (fmt_cmd(cmd),))
+            return CmdResult(0)
         if report:
             self._raw(fmt_cmd(cmd), "cmd")
         kwargs = {
@@ -244,6 +294,9 @@ class Runner:
         the busy lock that gates the whole GUI.
 
         Returns the exit code (None on launch failure / timeout)."""
+        if self.dry_run:
+            self.note("dry_run_cmd", (fmt_cmd(cmd),))
+            return 0
         self._raw(fmt_cmd(cmd), "cmd")
         try:
             proc = subprocess.Popen(
@@ -305,6 +358,9 @@ class Runner:
     def run_bytes(self, cmd, timeout=3600):
         """Run and capture raw bytes (needed for SFC, whose redirected
         output is UTF-16LE on all supported builds)."""
+        if self.dry_run:
+            self.note("dry_run_cmd", (fmt_cmd(cmd),))
+            return 0, b""
         self._raw(fmt_cmd(cmd), "cmd")
         try:
             proc = subprocess.run(  # noqa: PLW1510
@@ -348,6 +404,9 @@ class Runner:
         if state is None:
             # Not installed or not queryable - nothing to do.
             return True
+        if self.dry_run:
+            self._preview("dry_run_service_stop", (name,))
+            return True
         self.run(["sc", "stop", name], timeout=30)
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -369,6 +428,9 @@ class Runner:
             state = self.service_state(name)
             if state == "RUNNING":
                 return True
+            if self.dry_run:
+                self._preview("dry_run_service_start", (name,))
+                return True
             self.run(["sc", "start", name], timeout=30)
             deadline = time.time() + wait
             while time.time() < deadline:
@@ -386,6 +448,9 @@ class Runner:
         """Configure a service start mode via `sc config name start= mode`
         (note: sc requires the token `start=` followed by the value)."""
         cmd = ["sc", "config", name, "start=", mode]
+        if self.dry_run:
+            self._preview("dry_run_service_mode", (name, mode))
+            return True
         self._raw(fmt_cmd(cmd), "cmd")
         result = self.run(cmd, timeout=30, report=False)
         if result.rc == _ACCESS_DENIED:
@@ -403,6 +468,9 @@ class Runner:
         while the old content stays recoverable - far safer than rd /s /q.
         Returns the new path, or None on failure (e.g. file locks)."""
         if not os.path.isdir(path):
+            return None
+        if self.dry_run:
+            self.note("dry_run_rename", (path,))
             return None
         stamp = time.strftime("%Y%m%d_%H%M%S")
         target = f"{path}{suffix}_{stamp}"
@@ -425,6 +493,9 @@ class Runner:
         """Recursively delete a path, clearing read-only attributes first.
         Returns True on success."""
         if not os.path.exists(path):
+            return True
+        if self.dry_run:
+            self.note("dry_run_delete", (path,))
             return True
 
         def _onerror(func, p, _exc):

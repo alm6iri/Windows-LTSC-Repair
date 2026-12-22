@@ -25,7 +25,9 @@ to switch language; Arabic content uses right-to-left layout.
   integrity, and disk health.
 - Structured logging and Arabic/English application strings.
 - MCP server (`mcp_server.py`) uses MCP SDK v1.28+ `FastMCP` and exposes seven tools with structured responses, platform/elevation checks, and a reboot gate.
-- 84 unit tests that mock Windows-specific behavior; Windows-only skips are reported separately.
+- **Preview mode (dry run):** the GUI checkbox or the MCP `dry_run: true` argument lists every command, service change and folder archive a repair *would* perform without changing anything (read-only inspection still runs; no elevation needed for MCP previews).
+- **Optional restore point:** "Create a restore point first" (GUI) or `create_restore_point: true` (MCP) takes a best-effort System Restore point before the repair. It never enables System Restore itself; if it is disabled or throttled (Windows allows one per 24 hours) a warning is logged and the repair continues.
+- 92 unit tests that mock Windows-specific behavior; Windows-only skips are reported separately.
 
 ## Safety
 

@@ -17,6 +17,7 @@ __all__ = [
     "eventlog",
     "network_repair",
     "platform_info",
+    "restore_point",
     "runner",
     "strings",
     "system_repair",

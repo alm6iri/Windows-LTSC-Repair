@@ -22,6 +22,7 @@ Exit-code classification (Microsoft-documented):
 import ntpath
 
 from . import platform_info
+from .runner import is_dry_run
 
 # FriendlyName | HealthStatus per physical disk (Healthy/Warning/Unhealthy)
 _PS_SMART = (
@@ -76,6 +77,8 @@ def repair(runner, info=None):
         timeout=3600,
         on_line=lambda line: runner.raw("    " + line),
     )
+    if is_dry_run(runner):
+        return {"reboot_required": False}
     if rc is None:
         runner.note("disk_failed", ("-",), "warn")
         return {"reboot_required": False}

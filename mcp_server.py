@@ -31,6 +31,7 @@ from repair_core import (
     disk_repair,
     network_repair,
     platform_info,
+    restore_point,
     system_repair,
     time_repair,
     update_repair,
@@ -169,8 +170,19 @@ def _is_admin() -> bool:
         return False
 
 
-def _run_repair_tool(tool: str, module, start_key: str, end_key: str) -> dict[str, Any]:
-    """Shared executor for all repair tools."""
+def _run_repair_tool(
+    tool: str,
+    module,
+    start_key: str,
+    end_key: str,
+    dry_run: bool = False,
+    create_restore_point: bool = False,
+) -> dict[str, Any]:
+    """Shared executor for all repair tools.
+
+    ``dry_run`` previews the plan without changing the system (no
+    elevation needed); ``create_restore_point`` takes a best-effort System
+    Restore point first (ignored in a dry run)."""
     if not _LOCK.acquire(blocking=False):
         return {
             "tool": tool,
@@ -194,7 +206,7 @@ def _run_repair_tool(tool: str, module, start_key: str, end_key: str) -> dict[st
                     "error": "This tool only works on Windows hosts.",
                 },
             )
-        if not _is_admin():
+        if not dry_run and not _is_admin():
             return _build_response(
                 tool,
                 eventlog,
@@ -207,10 +219,14 @@ def _run_repair_tool(tool: str, module, start_key: str, end_key: str) -> dict[st
                 },
             )
 
-        runner = Runner(_on_event(eventlog))
+        runner = Runner(_on_event(eventlog), dry_run=dry_run)
+        if dry_run:
+            runner.note("dry_run_banner")
         runner.note(start_key, level="info")
+        if create_restore_point and not dry_run:
+            restore_point.create(runner)
         module.repair(runner, info)
-        runner.note(end_key, level="info")
+        runner.note("dry_run_end" if dry_run else end_key, level="info")
         return _build_response(
             tool,
             eventlog,
@@ -218,7 +234,9 @@ def _run_repair_tool(tool: str, module, start_key: str, end_key: str) -> dict[st
             "success",
             {
                 "target_system": info.summary(),
-                "reboot_recommended": tool
+                "dry_run": dry_run,
+                "reboot_recommended": not dry_run
+                and tool
                 in {"run_network_repair", "run_disk_repair", "run_update_repair"},
             },
         )
@@ -347,38 +365,73 @@ if mcp is not None:  # pragma: no cover - runtime path only
         return _detect_platform()
 
     @mcp.tool()
-    def run_network_repair() -> dict[str, Any]:
+    def run_network_repair(
+        dry_run: bool = False, create_restore_point: bool = False
+    ) -> dict[str, Any]:
         """Deep network stack repair (Winsock/TCP-IP reset, service rebuild)."""
         return _run_repair_tool(
-            "run_network_repair", network_repair, "net_start", "net_end"
+            "run_network_repair",
+            network_repair,
+            "net_start",
+            "net_end",
+            dry_run,
+            create_restore_point,
         )
 
     @mcp.tool()
-    def run_update_repair() -> dict[str, Any]:
+    def run_update_repair(
+        dry_run: bool = False, create_restore_point: bool = False
+    ) -> dict[str, Any]:
         """Windows Update maintenance (archive stores, rebuild services)."""
         return _run_repair_tool(
-            "run_update_repair", update_repair, "upd_start", "upd_end"
+            "run_update_repair",
+            update_repair,
+            "upd_start",
+            "upd_end",
+            dry_run,
+            create_restore_point,
         )
 
     @mcp.tool()
-    def run_time_repair() -> dict[str, Any]:
+    def run_time_repair(
+        dry_run: bool = False, create_restore_point: bool = False
+    ) -> dict[str, Any]:
         """Windows Time service re-registration and NTP resync."""
         return _run_repair_tool(
-            "run_time_repair", time_repair, "time_start", "time_end"
+            "run_time_repair",
+            time_repair,
+            "time_start",
+            "time_end",
+            dry_run,
+            create_restore_point,
         )
 
     @mcp.tool()
-    def run_system_repair() -> dict[str, Any]:
+    def run_system_repair(
+        dry_run: bool = False, create_restore_point: bool = False
+    ) -> dict[str, Any]:
         """SFC + DISM deep system-file repair. Long-running."""
         return _run_repair_tool(
-            "run_system_repair", system_repair, "sys_start", "sys_end"
+            "run_system_repair",
+            system_repair,
+            "sys_start",
+            "sys_end",
+            dry_run,
+            create_restore_point,
         )
 
     @mcp.tool()
-    def run_disk_repair() -> dict[str, Any]:
+    def run_disk_repair(
+        dry_run: bool = False, create_restore_point: bool = False
+    ) -> dict[str, Any]:
         """CHKDSK filesystem health check; may schedule a reboot scan."""
         return _run_repair_tool(
-            "run_disk_repair", disk_repair, "disk_start", "disk_end"
+            "run_disk_repair",
+            disk_repair,
+            "disk_start",
+            "disk_end",
+            dry_run,
+            create_restore_point,
         )
 
     @mcp.tool()
@@ -398,6 +451,17 @@ def dump_schemas(path: str | None = None) -> list[dict[str, Any]]:
     required = []
     for name, desc in TOOL_DESCRIPTIONS.items():
         schema: dict[str, Any] = {"type": "object", "properties": {}}
+        if name.startswith("run_"):
+            schema["properties"]["dry_run"] = {
+                "type": "boolean",
+                "description": "Preview the planned steps without changing "
+                "the system (no elevation required). Default false.",
+            }
+            schema["properties"]["create_restore_point"] = {
+                "type": "boolean",
+                "description": "Create a System Restore point first "
+                "(best effort; ignored when dry_run is true). Default false.",
+            }
         if name == "reboot_system":
             schema["properties"]["confirm"] = {
                 "type": "boolean",

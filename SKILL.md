@@ -49,6 +49,8 @@ Never copy stale examples, test counts, release claims, checksums, supported edi
 4. Inspect its actual response, including `status`, `details`, `target_system`, and `events` when present.
 5. Stop if the host is unavailable/non-Windows or if the required elevated context is not available. Report the returned reason; do not work around it.
 6. Explain disruption, expected duration, possible reboot requirement, and the post-operation verification plan.
+7. For any state-changing repair, prefer a preview first: call the repair tool with `dry_run: true` (needs no elevation) and show the user the planned steps. Run the real repair only after the user agrees. A dry-run response has `dry_run: true`, lists `[preview] would run: ...` events, and never claims a repair succeeded.
+8. When rollback matters (network, update, system, disk), offer `create_restore_point: true`. It is best effort: System Restore is often disabled on LTSC and Windows allows one point per 24 hours, so a `restore_failed` warning is not a reason to abort, but tell the user no restore point exists. The tool never enables System Restore.
 
 ### Phase 2: Choose one operation
 
