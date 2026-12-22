@@ -7,7 +7,8 @@ FixTool.py                  desktop UI, elevation, DPI, operation dispatch
 mcp_server.py               MCP registration, structured responses, reboot gate
 repair_core/
   platform_info.py          Windows edition/build/elevation detection
-  runner.py                 bounded subprocess runner and service/archive helpers
+  runner.py                 bounded subprocess runner, service/archive helpers, dry-run mode
+  restore_point.py          optional, verified System Restore point before a repair
   network_repair.py         Winsock/IP, adapter, and scoped AppX behavior
   update_repair.py          verified service stop, archive, rebuild flow
   time_repair.py            Windows Time registration and resync
