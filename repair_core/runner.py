@@ -224,6 +224,7 @@ class Runner:
         # filesystem/service change is only reported ("would run ...").
         self.dry_run = dry_run
         self._previewed = set()
+        self._planned_stops = set()
 
     # ------------------------------------------------------------------ events
     def note(self, key, params=(), level="info"):
@@ -405,6 +406,7 @@ class Runner:
             # Not installed or not queryable - nothing to do.
             return True
         if self.dry_run:
+            self._planned_stops.add(name)
             self._preview("dry_run_service_stop", (name,))
             return True
         self.run(["sc", "stop", name], timeout=30)
@@ -426,9 +428,10 @@ class Runner:
         Non-fatal by design: failure is reported as a warning."""
         for attempt in range(retries + 1):
             state = self.service_state(name)
-            if state == "RUNNING":
+            if state == "RUNNING" and name not in self._planned_stops:
                 return True
             if self.dry_run:
+                self._planned_stops.discard(name)
                 self._preview("dry_run_service_start", (name,))
                 return True
             self.run(["sc", "start", name], timeout=30)

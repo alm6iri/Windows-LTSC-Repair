@@ -1534,6 +1534,21 @@ class TestDryRunAndRestorePoint(unittest.TestCase):
             run.assert_called_once()
         self.assertEqual(events, ["dry_run_cmd"])
 
+    def test_dry_run_plans_restart_of_services_it_would_stop(self):
+        events = []
+        runner = Runner(lambda k, p, r, lv: events.append((k, p)), dry_run=True)
+        with mock.patch.object(runner, "service_state", return_value="RUNNING"):
+            runner.stop_service("cryptSvc")
+            runner.start_service("cryptSvc")
+            runner.start_service("Dhcp")  # running and never stopped: no plan
+        self.assertEqual(
+            events,
+            [
+                ("dry_run_service_stop", ("cryptSvc",)),
+                ("dry_run_service_start", ("cryptSvc",)),
+            ],
+        )
+
     def test_runner_dry_run_never_touches_services_or_files(self):
         events = []
         runner = Runner(lambda k, p, r, lv: events.append(k), dry_run=True)
