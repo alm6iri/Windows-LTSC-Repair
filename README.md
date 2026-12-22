@@ -1,12 +1,18 @@
 # Windows LTSC Repair
 
+[![CI](https://github.com/alm6iri/Windows-LTSC-Repair/actions/workflows/ci.yml/badge.svg)](https://github.com/alm6iri/Windows-LTSC-Repair/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4)
+
+**English** | [العربية](wiki/Operations.ar.md)
+
 Windows LTSC Repair is a Windows maintenance utility with a CustomTkinter desktop
 interface, a platform-independent repair core, and an optional MCP server for
 agent-driven operations. The project is designed for explicit, observable
 repair workflows rather than opaque automation.
 
-[Open the bilingual project portal](docs/index.html) for the product overview,
-operation guide, safety notes, and architecture. Select **EN / AR** in the page
+The bilingual (EN/AR) project portal is in [`docs/index.html`](docs/index.html):
+download the repository and open it in a browser. Select **EN / AR** in the page
 to switch language; Arabic content uses right-to-left layout.
 
 > **License update:** this repository is now governed by the Personal and
@@ -18,6 +24,12 @@ to switch language; Arabic content uses right-to-left layout.
 > material retains its applicable rights and notices. This is source-available,
 > not an OSI-approved open-source license. Consult counsel about relicensing.
 
+## Requirements
+
+- Windows 10 or 11 (including LTSC/IoT LTSC); the repair modules run only on Windows.
+- Python 3.11 or newer (3.11, 3.12 and 3.13 are tested).
+- An elevated (Administrator) session for repair operations.
+
 ## Features
 
 - Windows 10/11 maintenance, including LTSC-oriented platform handling.
@@ -26,6 +38,19 @@ to switch language; Arabic content uses right-to-left layout.
 - Structured logging and Arabic/English application strings.
 - MCP server (`mcp_server.py`) uses MCP SDK v1.28+ `FastMCP` and exposes seven tools with structured responses, platform/elevation checks, and a reboot gate.
 - 84 unit tests that mock Windows-specific behavior; Windows-only skips are reported separately.
+
+## Repair modules
+
+| Module | What it does |
+| --- | --- |
+| Network | Resets Winsock, TCP/IP, DNS cache and adapters |
+| Windows Update | Resets update services, caches and components |
+| Time | Registers and resynchronizes Windows Time, then verifies sync status |
+| System integrity | Runs SFC and DISM |
+| Disk | Runs SMART checks and CHKDSK |
+
+Executables are resolved from the Windows `System32` directory, so a binary
+planted in the working directory or `PATH` is never run with elevation.
 
 ## Safety
 
