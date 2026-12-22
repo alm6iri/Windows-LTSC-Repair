@@ -308,6 +308,12 @@ class TestSpoolerAndSmb(unittest.TestCase):
 
 
 class TestAnalysisAccuracy(unittest.TestCase):
+    def test_routine_pending_rename_is_low_severity(self):
+        only = diagnostics.analyze({"pending_reboot": ["pending-file-rename"]})
+        mixed = diagnostics.analyze({"pending_reboot": ["windows-update"]})
+        self.assertEqual(only[0]["severity"], "low")
+        self.assertEqual(mixed[0]["severity"], "medium")
+
     def test_unreadable_service_state_is_not_a_failure(self):
         snapshot = {
             "services": [

@@ -11,7 +11,7 @@ unit-testable on any OS.
 # Use is governed by the Personal and Internal Use License in LICENSE.
 # Commercial redistribution, resale, and sublicensing require written permission.
 
-__version__ = "2.5.0"
+__version__ = "2.5.1"
 __all__ = [
     "diagnostics",
     "disk_repair",
