@@ -11,9 +11,10 @@ interface, a platform-independent repair core, and an optional MCP server for
 agent-driven operations. The project is designed for explicit, observable
 repair workflows rather than opaque automation.
 
-The bilingual (EN/AR) project portal is in [`docs/index.html`](docs/index.html):
-download the repository and open it in a browser. Select **EN / AR** in the page
-to switch language; Arabic content uses right-to-left layout.
+The bilingual (EN/AR) project portal is live at
+<https://alm6iri.github.io/Windows-LTSC-Repair/> (source:
+[`docs/index.html`](docs/index.html), also usable offline). Select **EN / AR** in
+the page to switch language; Arabic content uses right-to-left layout.
 
 > **License update:** this repository is now governed by the Personal and
 > Internal Use License in [`LICENSE`](LICENSE) for material the maintainer has
