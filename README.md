@@ -63,7 +63,7 @@ Install the MCP dependency from `requirements.txt` (`mcp>=1.28,<2`). The server 
 }
 ```
 
-Use an elevated host only on an authorized Windows system. The service checks
+The server supports the stdio transport only. Use an elevated host only on an authorized Windows system. The service checks
 platform/elevation and returns structured results. It does not replace human
 approval for a reboot.
 
