@@ -576,7 +576,18 @@ class WindowsRepairApp:
 
         def work():
             try:
+                started = time.time()
                 data = diagnostics.collect(self.info)
+                self.log.add(
+                    "diag_summary",
+                    (
+                        len(data.get("services") or []),
+                        len(data.get("disks") or []),
+                        len(data.get("events") or []),
+                        len(data.get("crashes") or []),
+                        f"{time.time() - started:.1f}",
+                    ),
+                )
                 findings = data.get("findings") or []
                 notes = data.get("notes") or []
                 for item in findings:

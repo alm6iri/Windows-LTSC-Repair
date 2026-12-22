@@ -337,13 +337,16 @@ def analyze(snapshot):
                 f"القرص {disk['drive']} متبقٍ فيه {pct}% فقط.",
             )
         )
-    if snapshot.get("pending_reboot"):
+    pending = snapshot.get("pending_reboot")
+    if pending:
+        # A queued file rename alone is routine (installers, antivirus).
+        only_rename = pending == ["pending-file-rename"]
         findings.append(
             _finding(
-                "medium",
+                "low" if only_rename else "medium",
                 "pending_reboot",
-                "A restart is pending: " + ", ".join(snapshot["pending_reboot"]) + ".",
-                "هناك إعادة تشغيل معلّقة.",
+                "A restart is pending: " + ", ".join(pending) + ".",
+                "هناك إعادة تشغيل معلّقة: " + ", ".join(pending) + ".",
             )
         )
     uptime = snapshot.get("uptime_days")

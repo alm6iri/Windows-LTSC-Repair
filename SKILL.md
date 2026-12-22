@@ -1,7 +1,7 @@
 ---
 name: windows-ltsc-repair
-version: 2.5.0
-description: Operate the v2.5.0 Windows repair engine through evidence-led, bounded, approval-aware workflows.
+version: 2.5.1
+description: Operate the v2.5.1 Windows repair engine through evidence-led, bounded, approval-aware workflows.
 entrypoint: mcp_server.py
 license: Personal and Internal Use License; see LICENSE.
 ---
