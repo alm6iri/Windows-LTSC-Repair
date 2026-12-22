@@ -100,6 +100,15 @@ The Windows executable is built on Windows; PyInstaller does not cross-compile.
 Run `packaging\build_windows.bat` to install build requirements, run tests, and
 produce `dist\Windows-LTSC-Repair.exe`.
 
+### Releases
+
+Pushing a version tag that matches `repair_core.__version__` (for example
+`v2.3.1`) runs the **Release** workflow on a Windows runner: it runs the tests,
+builds `Windows-LTSC-Repair.exe`, and publishes it with `SHA256SUMS.txt` to
+GitHub Releases. Verify a download with
+`Get-FileHash .\Windows-LTSC-Repair.exe -Algorithm SHA256`. The executable is
+not code-signed, so SmartScreen may warn on first launch.
+
 ## Verify
 
 ```bash
