@@ -29,6 +29,8 @@ import sys
 import threading
 import time
 
+from .platform_info import system_exe
+
 # 0x08000000 = CREATE_NO_WINDOW (Windows-only constant)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -159,6 +161,13 @@ class CmdResult:
         return self.rc == 0
 
 
+def _resolve(cmd):
+    """Pin the executable of an argv list to its System32 location."""
+    if isinstance(cmd, (list, tuple)) and cmd:
+        return [system_exe(cmd[0]), *cmd[1:]]
+    return cmd
+
+
 def fmt_cmd(cmd):
     """Human-readable one-line rendering of an argv list (or raw string)."""
     if isinstance(cmd, str):
@@ -208,7 +217,7 @@ class Runner:
         else:
             kwargs["input"] = input
         try:
-            proc = subprocess.run(cmd, **kwargs)  # noqa: PLW1510
+            proc = subprocess.run(_resolve(cmd), **kwargs)  # noqa: PLW1510
             result = CmdResult(proc.returncode, proc.stdout, proc.stderr)
         except subprocess.TimeoutExpired:
             self.note("cmd_timeout", (fmt_cmd(cmd), timeout), "warn")
@@ -236,7 +245,7 @@ class Runner:
         self._raw(fmt_cmd(cmd), "cmd")
         try:
             proc = subprocess.Popen(
-                cmd,
+                _resolve(cmd),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL,
@@ -297,7 +306,7 @@ class Runner:
         self._raw(fmt_cmd(cmd), "cmd")
         try:
             proc = subprocess.run(  # noqa: PLW1510
-                cmd,
+                _resolve(cmd),
                 capture_output=True,
                 timeout=timeout,
                 stdin=subprocess.DEVNULL,

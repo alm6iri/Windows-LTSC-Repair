@@ -37,6 +37,7 @@ from repair_core import (
 )
 from repair_core import strings as strings_mod
 from repair_core.eventlog import EventLog
+from repair_core.platform_info import system_exe
 from repair_core.runner import Runner
 
 try:  # The MCP SDK is a runtime dependency, not required for schema dumping.
@@ -308,7 +309,7 @@ def _reboot_system(confirm: bool) -> dict[str, Any]:
         import subprocess
 
         subprocess.run(
-            ["shutdown", "/r", "/t", "5"],
+            [system_exe("shutdown"), "/r", "/t", "5"],
             check=True,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )

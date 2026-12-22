@@ -235,6 +235,42 @@ class TestStrings(unittest.TestCase):
             )
 
 
+class TestSystemExe(unittest.TestCase):
+    """Elevated helpers must run from System32, never from the cwd/PATH."""
+
+    def test_known_tools_resolve_under_systemroot(self):
+        with (
+            mock.patch.object(platform_info, "IS_WINDOWS", True),
+            mock.patch.object(platform_info, "systemroot", return_value="Z:\\Win"),
+        ):
+            for name in ("chkdsk", "SHUTDOWN.exe", "powershell.exe", "wmic"):
+                self.assertTrue(
+                    platform_info.system_exe(name).startswith("Z:\\Win"), name
+                )
+            self.assertTrue(
+                platform_info.system_exe("powershell.exe").endswith(
+                    os.path.join("WindowsPowerShell", "v1.0", "powershell.exe")
+                )
+            )
+            self.assertEqual(platform_info.system_exe("custom.exe"), "custom.exe")
+            self.assertEqual(platform_info.system_exe("C:\\x\\a.exe"), "C:\\x\\a.exe")
+
+    def test_passthrough_off_windows(self):
+        with mock.patch.object(platform_info, "IS_WINDOWS", False):
+            self.assertEqual(platform_info.system_exe("chkdsk"), "chkdsk")
+
+    def test_runner_pins_executable(self):
+        from repair_core import runner as runner_mod
+
+        with (
+            mock.patch.object(runner_mod, "system_exe", lambda n: "PINNED_" + n),
+            mock.patch.object(runner_mod.subprocess, "run") as run,
+        ):
+            run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+            runner_mod.Runner(lambda *a, **k: None).run(["chkdsk", "C:", "/scan"])
+        self.assertEqual(run.call_args[0][0], ["PINNED_chkdsk", "C:", "/scan"])
+
+
 class TestPlatformInfo(unittest.TestCase):
     def test_win10_release_mapping(self):
         self.assertEqual(platform_info.release_from_build(10240, False), "1507")

@@ -38,6 +38,7 @@ from repair_core import (
 )
 from repair_core import strings as strings_mod
 from repair_core.eventlog import EventLog
+from repair_core.platform_info import system_exe
 from repair_core.runner import Runner
 
 # ---------------------------------------------------------------------------
@@ -512,7 +513,7 @@ class WindowsRepairApp:
             win.destroy()
             try:
                 result = subprocess.run(
-                    ["shutdown", "/r", "/t", "0", "/f"],
+                    [system_exe("shutdown"), "/r", "/t", "0", "/f"],
                     capture_output=True,
                     text=True,
                     errors="replace",
