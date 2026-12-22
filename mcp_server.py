@@ -441,7 +441,8 @@ def main() -> None:
         return
     if mcp is None:
         raise SystemExit("The 'mcp' package is required: pip install mcp")
-    mcp.run()  # pragma: no cover
+    # stdio only: privileged tools must never be exposed over a network transport.
+    mcp.run(transport="stdio")  # pragma: no cover
 
 
 if __name__ == "__main__":

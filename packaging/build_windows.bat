@@ -12,7 +12,7 @@ python --version || goto :fail
 
 echo [2/4] Installing build dependencies...
 python -m pip install --upgrade pip || goto :fail
-python -m pip install -r requirements.txt pyinstaller || goto :fail
+python -m pip install -r requirements.txt pyinstaller==6.22.3 || goto :fail
 
 echo [3/4] Running the test suite (build aborts on failure)...
 python -m unittest discover -s tests -v || goto :fail
