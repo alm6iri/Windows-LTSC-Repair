@@ -25,7 +25,7 @@ to switch language; Arabic content uses right-to-left layout.
   integrity, and disk health.
 - Structured logging and Arabic/English application strings.
 - MCP server (`mcp_server.py`) uses MCP SDK v1.28+ `FastMCP` and exposes seven tools with structured responses, platform/elevation checks, and a reboot gate.
-- 76 unit tests that mock Windows-specific behavior; Windows-only skips are reported separately.
+- 84 unit tests that mock Windows-specific behavior; Windows-only skips are reported separately.
 
 ## Safety
 

@@ -237,7 +237,10 @@ def has_wmic():
     Probe once, cache the result."""
     global _wmic_cache
     if _wmic_cache is None:
-        _wmic_cache = shutil.which("wmic") is not None
+        if IS_WINDOWS:
+            _wmic_cache = os.path.isfile(system_exe("wmic"))
+        else:
+            _wmic_cache = shutil.which("wmic") is not None
     return _wmic_cache
 
 
@@ -248,3 +251,31 @@ def systemroot():
     if not root or not os.path.isdir(root):
         root = r"C:\Windows"
     return root
+
+
+_SYSTEM_TOOLS = {
+    "chkdsk": ("System32", "chkdsk.exe"),
+    "ipconfig": ("System32", "ipconfig.exe"),
+    "netsh": ("System32", "netsh.exe"),
+    "sc": ("System32", "sc.exe"),
+    "sfc": ("System32", "sfc.exe"),
+    "shutdown": ("System32", "shutdown.exe"),
+    "w32tm": ("System32", "w32tm.exe"),
+    "wmic": ("System32", "wbem", "wmic.exe"),
+    "powershell": ("System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+}
+
+
+def system_exe(name):
+    """Absolute path of a built-in Windows tool under the real Windows
+    directory. CreateProcess searches the application and current
+    directories before System32, so a bare name run elevated could execute
+    a planted binary. Unknown names and non-Windows hosts pass through."""
+    if not IS_WINDOWS or os.path.dirname(name):
+        return name
+    key = name.lower()
+    key = key.removesuffix(".exe")
+    parts = _SYSTEM_TOOLS.get(key)
+    if parts is None:
+        return name
+    return os.path.join(systemroot(), *parts)

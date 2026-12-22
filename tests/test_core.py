@@ -235,6 +235,105 @@ class TestStrings(unittest.TestCase):
             )
 
 
+class TestSystemExe(unittest.TestCase):
+    """Elevated helpers must run from System32, never from the cwd/PATH."""
+
+    def test_known_tools_resolve_under_systemroot(self):
+        with (
+            mock.patch.object(platform_info, "IS_WINDOWS", True),
+            mock.patch.object(platform_info, "systemroot", return_value="Z:\\Win"),
+        ):
+            for name in ("chkdsk", "SHUTDOWN.exe", "powershell.exe", "wmic"):
+                self.assertTrue(
+                    platform_info.system_exe(name).startswith("Z:\\Win"), name
+                )
+            self.assertTrue(
+                platform_info.system_exe("powershell.exe").endswith(
+                    os.path.join("WindowsPowerShell", "v1.0", "powershell.exe")
+                )
+            )
+            self.assertEqual(platform_info.system_exe("custom.exe"), "custom.exe")
+            self.assertEqual(platform_info.system_exe("C:\\x\\a.exe"), "C:\\x\\a.exe")
+
+    def test_passthrough_off_windows(self):
+        with mock.patch.object(platform_info, "IS_WINDOWS", False):
+            self.assertEqual(platform_info.system_exe("chkdsk"), "chkdsk")
+
+    def test_runner_pins_executable(self):
+        from repair_core import runner as runner_mod
+
+        with (
+            mock.patch.object(runner_mod, "system_exe", lambda n: "PINNED_" + n),
+            mock.patch.object(runner_mod.subprocess, "run") as run,
+        ):
+            run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+            runner_mod.Runner(lambda *a, **k: None).run(["chkdsk", "C:", "/scan"])
+        self.assertEqual(run.call_args[0][0], ["PINNED_chkdsk", "C:", "/scan"])
+
+
+class TestObservedLogFixes(unittest.TestCase):
+    """Regressions found in a real Windows 11 24H2 run."""
+
+    UNSYNCED = "Leap Indicator: 3(not synchronized)\nStratum: 0 (unspecified)\n"
+    SYNCED = "Leap Indicator: 0(no warning)\nStratum: 3 (secondary reference)\n"
+
+    def _time_run(self, status_out):
+        runner = FakeRunner(
+            outcomes={("w32tm", "/query", "/status"): (0, status_out, "")}
+        )
+        with (
+            mock.patch.object(time_repair, "service_exists", return_value=True),
+            mock.patch.object(time_repair.time, "sleep", lambda s: None),
+        ):
+            time_repair.repair(runner, None)
+        return runner
+
+    def test_unsynchronized_status_is_not_reported_as_success(self):
+        runner = self._time_run(self.UNSYNCED)
+        keys = [n[0] for n in runner.notes]
+        self.assertIn("time_resync_failed", keys)
+        self.assertNotIn("time_resynced", keys)
+
+    def test_synchronized_status_reports_success(self):
+        keys = [n[0] for n in self._time_run(self.SYNCED).notes]
+        self.assertIn("time_resynced", keys)
+
+    def test_access_denied_on_protected_service_is_informational(self):
+        from repair_core import runner as runner_mod
+
+        r = runner_mod.Runner(lambda *a, **k: None)
+        with (
+            mock.patch.object(r, "note") as note,
+            mock.patch.object(r, "run", return_value=CmdResult(5, "", "")),
+        ):
+            self.assertFalse(r.set_start_mode("Dnscache", "auto"))
+        note.assert_called_once_with("svc_protected", ("Dnscache",))
+
+    def test_other_sc_failures_still_warn(self):
+        from repair_core import runner as runner_mod
+
+        r = runner_mod.Runner(lambda *a, **k: None)
+        with (
+            mock.patch.object(r, "note") as note,
+            mock.patch.object(r, "run", return_value=CmdResult(1060, "", "")),
+        ):
+            r.set_start_mode("nosuch", "auto")
+        self.assertEqual(note.call_args[0][0], "cmd_failed")
+
+    def test_ip_reset_failure_explained_not_raw_failure(self):
+        ip_cmd = (
+            "netsh",
+            "int",
+            "ip",
+            "reset",
+            os.path.join(platform_info.systemroot(), "resetlog_netsh_ip.txt"),
+        )
+        runner = FakeRunner(outcomes={ip_cmd: (1, "Reset failed.\n", "")})
+        with mock.patch.object(network_repair, "service_exists", return_value=False):
+            network_repair.repair(runner, None)
+        self.assertIn(("net_ip_reset_partial", (1,), "warn"), runner.notes)
+
+
 class TestPlatformInfo(unittest.TestCase):
     def test_win10_release_mapping(self):
         self.assertEqual(platform_info.release_from_build(10240, False), "1507")

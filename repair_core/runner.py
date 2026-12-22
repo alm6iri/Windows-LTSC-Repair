@@ -29,6 +29,10 @@ import sys
 import threading
 import time
 
+from .platform_info import system_exe
+
+_ACCESS_DENIED = 5  # ERROR_ACCESS_DENIED
+
 # 0x08000000 = CREATE_NO_WINDOW (Windows-only constant)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -159,6 +163,13 @@ class CmdResult:
         return self.rc == 0
 
 
+def _resolve(cmd):
+    """Pin the executable of an argv list to its System32 location."""
+    if isinstance(cmd, (list, tuple)) and cmd:
+        return [system_exe(cmd[0]), *cmd[1:]]
+    return cmd
+
+
 def fmt_cmd(cmd):
     """Human-readable one-line rendering of an argv list (or raw string)."""
     if isinstance(cmd, str):
@@ -208,7 +219,7 @@ class Runner:
         else:
             kwargs["input"] = input
         try:
-            proc = subprocess.run(cmd, **kwargs)  # noqa: PLW1510
+            proc = subprocess.run(_resolve(cmd), **kwargs)  # noqa: PLW1510
             result = CmdResult(proc.returncode, proc.stdout, proc.stderr)
         except subprocess.TimeoutExpired:
             self.note("cmd_timeout", (fmt_cmd(cmd), timeout), "warn")
@@ -236,7 +247,7 @@ class Runner:
         self._raw(fmt_cmd(cmd), "cmd")
         try:
             proc = subprocess.Popen(
-                cmd,
+                _resolve(cmd),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL,
@@ -297,7 +308,7 @@ class Runner:
         self._raw(fmt_cmd(cmd), "cmd")
         try:
             proc = subprocess.run(  # noqa: PLW1510
-                cmd,
+                _resolve(cmd),
                 capture_output=True,
                 timeout=timeout,
                 stdin=subprocess.DEVNULL,
@@ -374,7 +385,16 @@ class Runner:
     def set_start_mode(self, name, mode):
         """Configure a service start mode via `sc config name start= mode`
         (note: sc requires the token `start=` followed by the value)."""
-        return self.run(["sc", "config", name, "start=", mode], timeout=30).ok
+        cmd = ["sc", "config", name, "start=", mode]
+        self._raw(fmt_cmd(cmd), "cmd")
+        result = self.run(cmd, timeout=30, report=False)
+        if result.rc == _ACCESS_DENIED:
+            # Protected services (e.g. Dnscache, msiserver, doSvc) refuse
+            # reconfiguration even for administrators; this is expected.
+            self.note("svc_protected", (name,))
+        elif not result.ok and result.rc is not None:
+            self.note("cmd_failed", (result.rc, fmt_cmd(cmd)), "warn")
+        return result.ok
 
     # ------------------------------------------------------------ filesystem
     def rename_dir(self, path, suffix=".bak"):

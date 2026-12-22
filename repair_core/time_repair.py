@@ -20,6 +20,20 @@ from .platform_info import service_exists
 NTP_PEERS = "time.windows.com,0x9 time.nist.gov,0x9"
 
 
+def _unsynchronized(text):
+    """True when `w32tm /query /status` says the clock is not synchronized
+    (Leap Indicator 3 / Stratum 0). Unrecognized output counts as synced so
+    localized builds keep the previous behavior."""
+    for line in (text or "").splitlines():
+        key, _, value = line.partition(":")
+        key, value = key.strip().lower(), value.strip()
+        if key == "leap indicator" and value.startswith("3"):
+            return True
+        if key == "stratum" and value.startswith("0 "):
+            return True
+    return False
+
+
 def repair(runner, info=None):
     if service_exists("w32time"):
         runner.note("time_stopping")
@@ -58,11 +72,19 @@ def repair(runner, info=None):
 
     # First resync often fails while peers are being resolved - retry.
     synced = False
+    status = None
     for attempt in range(3):
         result = runner.run(["w32tm", "/resync", "/force"], timeout=90)
         if result.ok:
-            synced = True
-            break
+            # Exit code 0 only means the request was queued: confirm the
+            # service really reports a synchronized state.
+            status = runner.run(
+                ["w32tm", "/query", "/status"], timeout=30, report=False
+            )
+            if not _unsynchronized(status.out):
+                synced = True
+                break
+            runner.note("time_not_synced", (), "warn")
         time.sleep(3.0)
 
     if synced:
@@ -70,7 +92,8 @@ def repair(runner, info=None):
     else:
         runner.note("time_resync_failed", (), "warn")
 
-    status = runner.run(["w32tm", "/query", "/status"], timeout=30, report=False)
+    if status is None:
+        status = runner.run(["w32tm", "/query", "/status"], timeout=30, report=False)
     if status.ok and status.out:
         for line in status.out.splitlines():
             line = line.strip()
