@@ -36,11 +36,19 @@ _MARK_OK = "RP_OK"
 _MARK_FAIL = "RP_FAIL:"
 
 
+# PowerShell prefixes warnings escalated by -WarningAction Stop with this
+# boilerplate; only the text after it explains the real cause.
+_STOP_BOILERPLATE = "is set to Stop: "
+
+
 def _reason(output):
     for line in (output or "").splitlines():
         line = line.strip()
         if line.startswith(_MARK_FAIL):
-            return line[len(_MARK_FAIL) :].strip()[:200] or "unknown"
+            text = line[len(_MARK_FAIL) :].strip()
+            if _STOP_BOILERPLATE in text:
+                text = text.split(_STOP_BOILERPLATE, 1)[1]
+            return " ".join(text.split())[:300] or "unknown"
     return "no result"
 
 

@@ -1652,6 +1652,17 @@ class TestDryRunAndRestorePoint(unittest.TestCase):
         self.assertNotIn("Enable-ComputerRestore", script)
         self.assertEqual(run.call_args.kwargs["timeout"], 300)
 
+    def test_restore_point_reason_drops_boilerplate_and_keeps_cause(self):
+        raw = (
+            "RP_FAIL: The running command stopped because the preference variable "
+            '"WarningPreference" or common parameter is set to Stop: A new system '
+            "restore point cannot be created because one has already been created "
+            "within the past 1440 minutes."
+        )
+        reason = restore_point._reason(raw)
+        self.assertTrue(reason.startswith("A new system restore point"))
+        self.assertTrue(reason.endswith("1440 minutes."))
+
     def test_restore_point_is_only_planned_in_dry_run(self):
         runner = Runner(lambda *_a: None, dry_run=True)
         with mock.patch("subprocess.run") as run:
