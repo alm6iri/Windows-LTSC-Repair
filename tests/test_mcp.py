@@ -63,6 +63,69 @@ class TestMCPIntegration(unittest.TestCase):
         self.assertEqual(result["status"], "blocked")
         module.repair.assert_not_called()
 
+    def test_dry_run_previews_without_elevation(self):
+        info = WindowsInfo()
+        info.available = True
+        module = mock.Mock()
+        with (
+            mock.patch.object(mcp_server.platform_info, "detect", return_value=info),
+            mock.patch.object(mcp_server, "_is_admin", return_value=False),
+            mock.patch.object(mcp_server.restore_point, "create") as create,
+        ):
+            result = mcp_server._run_repair_tool(
+                "run_network_repair",
+                module,
+                "net_start",
+                "net_end",
+                dry_run=True,
+                create_restore_point=True,
+            )
+        self.assertEqual(result["status"], "success")
+        self.assertTrue(result["dry_run"])
+        self.assertFalse(result["reboot_recommended"])
+        self.assertTrue(module.repair.call_args.args[0].dry_run)
+        create.assert_not_called()
+        messages = [e["message"] for e in result["events"]]
+        self.assertNotIn(
+            mcp_server._translate("net_end", ()), messages, "no success claim"
+        )
+
+    def test_restore_point_runs_before_repair_when_requested(self):
+        info = WindowsInfo()
+        info.available = True
+        order = []
+        module = mock.Mock()
+        module.repair.side_effect = lambda *_a: order.append("repair")
+        with (
+            mock.patch.object(mcp_server.platform_info, "detect", return_value=info),
+            mock.patch.object(mcp_server, "_is_admin", return_value=True),
+            mock.patch.object(
+                mcp_server.restore_point,
+                "create",
+                side_effect=lambda _r: order.append("restore"),
+            ),
+        ):
+            mcp_server._run_repair_tool(
+                "run_time_repair",
+                module,
+                "time_start",
+                "time_end",
+                create_restore_point=True,
+            )
+        self.assertEqual(order, ["restore", "repair"])
+
+    def test_schemas_expose_preview_options_on_repair_tools_only(self):
+        tools = {
+            t["function"]["name"]: t["function"] for t in mcp_server.dump_schemas()
+        }
+        for name, spec in tools.items():
+            props = spec["parameters"]["properties"]
+            if name.startswith("run_"):
+                self.assertIn("dry_run", props)
+                self.assertIn("create_restore_point", props)
+            else:
+                self.assertNotIn("dry_run", props)
+
     def test_non_windows_reboot_blocks_without_shutdown(self):
         with (
             mock.patch.object(

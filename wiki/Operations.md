@@ -24,6 +24,15 @@ The reboot tool is not covered by the repair lock. Never request a reboot while 
 
 The tool registry and implementation in `mcp_server.py` are authoritative. This table is a navigation aid, not a promise of exact parameters or response fields.
 
+## Preview and restore point
+
+Every `run_*` tool accepts two optional booleans (both default to `false`):
+
+- `dry_run`: list the commands, service changes and folder archives the repair would perform without executing them. Read-only inspection still runs, and no elevation is needed. The response carries `dry_run: true` and never reports a repair as completed.
+- `create_restore_point`: take a System Restore point first (ignored with `dry_run`). It is best effort: if System Restore is disabled or Windows throttles it (one per 24 hours), a warning is logged and the repair continues. The tool never enables System Restore.
+
+The desktop app exposes the same options as the "Preview only" and "Create a restore point first" checkboxes.
+
 ## Response handling
 
 Inspect the complete response, especially `status`, `events`, `error`, `target_system`, and any operation-specific details.

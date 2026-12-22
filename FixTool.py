@@ -32,6 +32,7 @@ from repair_core import (
     disk_repair,
     network_repair,
     platform_info,
+    restore_point,
     system_repair,
     time_repair,
     update_repair,
@@ -275,6 +276,12 @@ class WindowsRepairApp:
             "#1E1E1E",
             lambda: self._run_operation("disk"),
         )
+        self.chk_dry_run = self.ctk.CTkCheckBox(
+            self.button_frame, text=s["chk_dry_run"], font=self._small_font()
+        )
+        self.chk_restore = self.ctk.CTkCheckBox(
+            self.button_frame, text=s["chk_restore"], font=self._small_font()
+        )
         self.btn_reboot = make_button(
             s["btn_reboot"], "#E06C75", "#D32F2F", "#FFFFFF", self.show_reboot_window
         )
@@ -290,6 +297,8 @@ class WindowsRepairApp:
             self.btn_disk,
         ):
             btn.pack(pady=(10, 0), padx=15, fill="x")
+        self.chk_dry_run.pack(pady=(14, 0), padx=15, anchor="w")
+        self.chk_restore.pack(pady=(8, 0), padx=15, anchor="w")
         self.btn_lang.pack(pady=(10, 0), padx=15, fill="x")
         self.btn_reboot.pack(pady=(25, 10), padx=15, fill="x")
 
@@ -299,6 +308,8 @@ class WindowsRepairApp:
             self.btn_time,
             self.btn_sys,
             self.btn_disk,
+            self.chk_dry_run,
+            self.chk_restore,
         ]
 
         # ---- log panel ----
@@ -360,6 +371,8 @@ class WindowsRepairApp:
         self.btn_sys.configure(text=s["btn_sys"])
         self.btn_disk.configure(text=s["btn_disk"])
         self.btn_reboot.configure(text=s["btn_reboot"])
+        self.chk_dry_run.configure(text=s["chk_dry_run"])
+        self.chk_restore.configure(text=s["chk_restore"])
         self.btn_lang.configure(text=s["lang_btn"])
         # Preserve the busy state across the language switch (the text
         # must translate without resetting the visual state).
@@ -442,6 +455,9 @@ class WindowsRepairApp:
         self.log_text.configure(state="disabled")
 
     # ------------------------------------------------------------ operations
+    def _small_font(self):
+        return self.ctk.CTkFont(family="Segoe UI", size=11)
+
     def _set_busy(self, busy):
         state = "disabled" if busy else "normal"
         for btn in self._action_buttons:
@@ -461,17 +477,24 @@ class WindowsRepairApp:
         if not self._busy_lock.acquire(blocking=False):
             return
         self._set_busy(True)
+        dry_run = bool(self.chk_dry_run.get())
+        want_restore = bool(self.chk_restore.get()) and not dry_run
+        self.runner.dry_run = dry_run
+        if dry_run:
+            self.log.add("dry_run_banner")
         self.log.add(start_key)
 
         def work():
             result = {}
             try:
+                if want_restore:
+                    restore_point.create(self.runner)
                 result = module.repair(self.runner, self.info) or {}
             except Exception as exc:  # noqa: BLE001 - log worker failure and keep UI responsive
                 self.log.add("err_generic", (str(exc),), level="warn")
             finally:
-                self.log.add(end_key)
-                if result.get("reboot_required"):
+                self.log.add("dry_run_end" if dry_run else end_key)
+                if result.get("reboot_required") and not dry_run:
                     self.log.add("reboot_required_note")
                 self._busy_lock.release()
                 # Never call Tk from a worker thread: the main-thread

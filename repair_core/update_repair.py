@@ -20,6 +20,7 @@ import os
 
 from . import platform_info
 from .platform_info import service_exists
+from .runner import is_dry_run
 
 # Stop order matters: the update service first, then its dependencies.
 STOP_ORDER = ["wuauserv", "cryptSvc", "bits", "msiserver", "doSvc"]
@@ -41,6 +42,9 @@ def _recycle_dir(runner, path):
     backups first. Never hard-deletes a live folder."""
     if not os.path.isdir(path):
         runner.note("dir_missing", (path,))
+        return
+    if is_dry_run(runner):
+        runner.note("dry_run_rename", (path,))
         return
     runner.cleanup_backups(path)
     target = runner.rename_dir(path)
@@ -82,5 +86,6 @@ def repair(runner, info=None):
             if service_exists(name):
                 runner.start_service(name)
 
-    runner.note("upd_rebuilt")
+    if not is_dry_run(runner):
+        runner.note("upd_rebuilt")
     return {"reboot_required": False}

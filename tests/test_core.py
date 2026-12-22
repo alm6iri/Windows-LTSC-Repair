@@ -14,6 +14,7 @@ Run:  python -m unittest discover -s tests -v
 import ast
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -27,10 +28,12 @@ from repair_core import (
     eventlog,
     network_repair,
     platform_info,
+    restore_point,
     system_repair,
     time_repair,
     update_repair,
 )
+from repair_core import runner as runner_mod
 from repair_core import strings as strings_mod
 from repair_core.runner import CmdResult, Runner, fmt_cmd
 
@@ -1000,6 +1003,13 @@ class _MockCtkRoot(_MockWidget):
         pass
 
 
+class _MockCheckBox(_MockWidget):
+    checked = False
+
+    def get(self):
+        return 1 if self.checked else 0
+
+
 class _MockToplevel(_MockWidget):
     all_instances = []  # noqa: RUF012
 
@@ -1018,6 +1028,7 @@ def _make_mock_ctk():
     module.CTkLabel = _MockWidget
     module.CTkButton = _MockWidget
     module.CTkFrame = _MockWidget
+    module.CTkCheckBox = _MockCheckBox
     module.CTkTextbox = _MockWidget
     module.CTkToplevel = _MockToplevel
     module.CTkFont = lambda **kwargs: kwargs
@@ -1488,6 +1499,155 @@ class TestSfcDecoding(unittest.TestCase):
         self.assertTrue(
             _looks_like_mojibake("".join(chr(0x4E00 + i % 100) for i in range(100)))
         )
+
+
+class TestDryRunAndRestorePoint(unittest.TestCase):
+    """Preview mode must never mutate; restore points are best effort."""
+
+    @staticmethod
+    def _ps(script):
+        return ["powershell.exe", "-NoProfile", "-Command", script]
+
+    def test_read_only_classification_is_default_deny(self):
+        ro = runner_mod.is_read_only
+        self.assertTrue(ro(["sc", "query", "wuauserv"]))
+        self.assertTrue(ro(["w32tm", "/query", "/status"]))
+        self.assertTrue(ro(self._ps("Get-PhysicalDisk | ForEach-Object { 1 }")))
+        self.assertFalse(ro(["sc", "stop", "wuauserv"]))
+        self.assertFalse(ro(["w32tm", "/resync", "/force"]))
+        self.assertFalse(ro(["netsh", "winsock", "reset"]))
+        self.assertFalse(ro(self._ps("Get-NetAdapter | Enable-NetAdapter")))
+        self.assertFalse(ro(self._ps("Get-PhysicalDisk | Remove-Item x")))
+        self.assertFalse(ro(self._ps("Checkpoint-Computer -Description x")))
+        self.assertFalse(ro([]))
+        self.assertFalse(ro("sc query x"))
+
+    def test_runner_dry_run_executes_only_read_only_commands(self):
+        events = []
+        runner = Runner(lambda k, p, r, lv: events.append(k), dry_run=True)
+        done = subprocess.CompletedProcess([], 0, "RUNNING", "")
+        with mock.patch("subprocess.run", return_value=done) as run:
+            planned = runner.run(["netsh", "winsock", "reset"])
+            self.assertTrue(planned.ok)
+            run.assert_not_called()
+            runner.run(["sc", "query", "w32time"], report=False)
+            run.assert_called_once()
+        self.assertEqual(events, ["dry_run_cmd"])
+
+    def test_runner_dry_run_never_touches_services_or_files(self):
+        events = []
+        runner = Runner(lambda k, p, r, lv: events.append(k), dry_run=True)
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        with (
+            mock.patch("subprocess.run") as run,
+            mock.patch("subprocess.Popen") as popen,
+            mock.patch.object(runner, "service_state", return_value="RUNNING"),
+        ):
+            self.assertTrue(runner.stop_service("bits"))
+            self.assertTrue(runner.set_start_mode("bits", "demand"))
+            self.assertIsNone(runner.rename_dir(folder))
+            self.assertTrue(runner.delete_path(folder))
+            self.assertEqual(runner.run_stream(["chkdsk", "C:", "/scan"]), 0)
+            self.assertEqual(runner.run_bytes(["sfc", "/scannow"]), (0, b""))
+            run.assert_not_called()
+            popen.assert_not_called()
+        self.assertTrue(os.path.isdir(folder))
+        self.assertEqual(
+            events,
+            [
+                "dry_run_service_stop",
+                "dry_run_service_mode",
+                "dry_run_rename",
+                "dry_run_delete",
+                "dry_run_cmd",
+                "dry_run_cmd",
+            ],
+        )
+
+    def test_every_module_previews_without_mutating(self):
+        """Run each real repair module through a dry-run Runner and check
+        that every process it launches is positively read-only."""
+        launched = []
+
+        def fake_run(argv, **_kw):
+            launched.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0, "found", "")
+
+        runner = Runner(lambda *_a: None, dry_run=True)
+        modules = (
+            network_repair,
+            update_repair,
+            time_repair,
+            system_repair,
+            disk_repair,
+        )
+        with (
+            mock.patch("subprocess.run", side_effect=fake_run),
+            mock.patch("subprocess.Popen") as popen,
+            mock.patch("time.sleep"),
+            mock.patch.object(runner_mod, "_resolve", side_effect=lambda c: c),
+            mock.patch.object(runner, "service_state", return_value="RUNNING"),
+            mock.patch.object(update_repair, "service_exists", return_value=True),
+            mock.patch.object(time_repair, "service_exists", return_value=True),
+            mock.patch.object(network_repair, "service_exists", return_value=True),
+        ):
+            for module in modules:
+                module.repair(runner, None)
+            popen.assert_not_called()
+        for argv in launched:
+            self.assertTrue(runner_mod.is_read_only(argv), argv)
+
+    def test_restore_point_reports_verified_success(self):
+        fake = FakeRunner()
+        with mock.patch.object(
+            FakeRunner, "run", return_value=CmdResult(0, "RP_OK\n", "")
+        ):
+            self.assertTrue(restore_point.create(fake))
+        keys = [n[0] for n in fake.notes]
+        self.assertEqual(keys, ["restore_creating", "restore_created"])
+
+    def test_restore_point_failure_is_a_warning_not_an_error(self):
+        fake = FakeRunner()
+        failed = CmdResult(0, "RP_FAIL: System Restore is disabled\n", "")
+        with mock.patch.object(FakeRunner, "run", return_value=failed):
+            self.assertFalse(restore_point.create(fake))
+        self.assertEqual(
+            fake.notes[-1],
+            ("restore_failed", ("System Restore is disabled",), "warn"),
+        )
+
+    def test_restore_point_is_only_planned_in_dry_run(self):
+        runner = Runner(lambda *_a: None, dry_run=True)
+        with mock.patch("subprocess.run") as run:
+            self.assertFalse(restore_point.create(runner))
+            run.assert_not_called()
+
+    def test_gui_dry_run_checkbox_previews_and_skips_restore_point(self):
+        import time as _t
+
+        import FixTool
+
+        log_path = os.path.join(tempfile.gettempdir(), "fixtool_dry_headless.log")
+        with mock.patch.object(eventlog, "default_log_path", return_value=log_path):
+            app = FixTool.WindowsRepairApp(_make_mock_ctk())
+        self.addCleanup(lambda: os.path.exists(log_path) and os.remove(log_path))
+        app.chk_dry_run.checked = True
+        app.chk_restore.checked = True
+        with (
+            mock.patch.object(network_repair, "repair", lambda r, i: {}),
+            mock.patch.object(restore_point, "create") as create,
+        ):
+            app.btn_net.command()
+            deadline = _t.monotonic() + 5
+            while app._busy_lock.locked() and _t.monotonic() < deadline:
+                _t.sleep(0.02)
+        keys = [e["key"] for e in app.log.entries]
+        self.assertTrue(app.runner.dry_run)
+        self.assertIn("dry_run_banner", keys)
+        self.assertIn("dry_run_end", keys)
+        self.assertNotIn("net_end", keys)
+        create.assert_not_called()
 
 
 class TestSourceIntegrity(unittest.TestCase):

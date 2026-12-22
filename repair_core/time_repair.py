@@ -15,6 +15,7 @@ up), then dumps the resulting sync status into the event log.
 import time
 
 from .platform_info import service_exists
+from .runner import is_dry_run
 
 # 0x9 = 0x8 (client mode) | 0x1 (special interval) - Windows default.
 NTP_PEERS = "time.windows.com,0x9 time.nist.gov,0x9"
@@ -71,6 +72,10 @@ def repair(runner, info=None):
     )
 
     # First resync often fails while peers are being resolved - retry.
+    if is_dry_run(runner):
+        runner.run(["w32tm", "/resync", "/force"], timeout=90)
+        return {"reboot_required": False}
+
     synced = False
     status = None
     for attempt in range(3):
