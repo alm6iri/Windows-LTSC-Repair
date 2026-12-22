@@ -103,7 +103,7 @@ produce `dist\Windows-LTSC-Repair.exe`.
 ### Releases
 
 Pushing a version tag that matches `repair_core.__version__` (for example
-`v2.3.1`) runs the **Release** workflow on a Windows runner: it runs the tests,
+`v2.4.0`) runs the **Release** workflow on a Windows runner: it runs the tests,
 builds `Windows-LTSC-Repair.exe`, and publishes it with `SHA256SUMS.txt` to
 GitHub Releases. Verify a download with
 `Get-FileHash .\Windows-LTSC-Repair.exe -Algorithm SHA256`. The executable is
