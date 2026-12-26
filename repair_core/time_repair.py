@@ -86,10 +86,14 @@ def repair(runner, info=None):
             status = runner.run(
                 ["w32tm", "/query", "/status"], timeout=30, report=False
             )
-            if not _unsynchronized(status.out):
+            if not status.ok or not status.out.strip():
+                # Nothing to verify against: do not claim a synchronized clock.
+                runner.note("time_unverified", (), "warn")
+            elif not _unsynchronized(status.out):
                 synced = True
                 break
-            runner.note("time_not_synced", (), "warn")
+            else:
+                runner.note("time_not_synced", (), "warn")
         time.sleep(3.0)
 
     if synced:

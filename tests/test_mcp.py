@@ -37,6 +37,52 @@ class TestMCPIntegration(unittest.TestCase):
         self.assertIs(module.repair.call_args.args[1], info)
         self.assertFalse(mcp_server._LOCK.locked())
 
+    def test_warning_events_are_not_reported_as_plain_success(self):
+        info = WindowsInfo()
+        info.available = True
+        module = mock.Mock()
+        module.repair.side_effect = lambda runner, _i: (
+            runner.note("cmd_timeout", ("x", 1), "warn") or {"reboot_required": False}
+        )
+        with (
+            mock.patch.object(mcp_server.platform_info, "detect", return_value=info),
+            mock.patch.object(mcp_server, "_is_admin", return_value=True),
+        ):
+            result = mcp_server._run_repair_tool(
+                "run_update_repair", module, "net_start", "net_end"
+            )
+        self.assertEqual(result["status"], "completed_with_warnings")
+        self.assertFalse(result["reboot_recommended"])
+
+    def test_disk_reboot_recommendation_follows_the_module_result(self):
+        info = WindowsInfo()
+        info.available = True
+        flags = []
+        for required in (False, True):
+            module = mock.Mock()
+            module.repair.return_value = {"reboot_required": required}
+            with (
+                mock.patch.object(
+                    mcp_server.platform_info, "detect", return_value=info
+                ),
+                mock.patch.object(mcp_server, "_is_admin", return_value=True),
+            ):
+                result = mcp_server._run_repair_tool(
+                    "run_disk_repair", module, "disk_start", "disk_end"
+                )
+            flags.append(result["reboot_recommended"])
+        self.assertEqual(flags, [False, True])
+
+    def test_reboot_is_refused_while_a_repair_holds_the_lock(self):
+        with mock.patch("subprocess.run") as run:
+            self.assertTrue(mcp_server._LOCK.acquire(blocking=False))
+            try:
+                result = mcp_server._reboot_system(True)
+            finally:
+                mcp_server._LOCK.release()
+        self.assertEqual(result["status"], "busy")
+        run.assert_not_called()
+
     def test_non_windows_repair_blocks_without_mutation(self):
         module = mock.Mock()
         with mock.patch.object(

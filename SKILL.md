@@ -36,7 +36,7 @@ Never copy stale examples, test counts, release claims, checksums, supported edi
 - Do not promise that a repair is risk-free, guaranteed, or complete merely because a tool returned `success`.
 - Do not run multiple repair operations concurrently in one MCP server process.
 - Serve the MCP server over stdio only. Do not expose it over a network transport: its tools run with administrator privileges and have no caller authentication.
-- Do not request a reboot while a repair is active. The server's repair lock does not protect `reboot_system`; callers must enforce this sequencing.
+- Do not request a reboot while a repair is active. `reboot_system` takes the same lock and returns `busy` while a repair runs.
 - This skill and repository are governed by a Personal and Internal Use License. Commercial redistribution, resale, sublicensing, and third-party service delivery require separate written permission. Previous MIT grants and third-party licenses remain governed by their own terms.
 
 ## Mandatory operating sequence
@@ -57,14 +57,14 @@ Never copy stale examples, test counts, release claims, checksums, supported edi
 Select the narrowest relevant operation:
 
 - `run_network_repair`: Winsock/IP reset, DNS flush, adapter handling, service configuration, and scoped AppX behavior. Expect connectivity interruption and possible reboot requirement.
-- `run_update_repair`: verified update-service stop/start sequence and archive-based handling of update directories. Inspect archive and service events.
+- `run_update_repair`: verified update-service stop/start sequence and archive-based handling of update directories. Inspect archive and service events. It always recommends a reboot (`reboot_required` is true).
 - `run_time_repair`: Windows Time service registration/configuration, peer setup, resync attempts, and status output. Success is reported only when `w32tm /query /status` no longer shows `Leap Indicator: 3` or `Stratum: 0`; otherwise it retries (up to three attempts) and ends with a warning event.
 - `run_system_repair`: DISM component-store repair followed by SFC decoding and verdict events. Long-running and resource-intensive.
-- `run_disk_repair`: SMART best-effort reporting, online `chkdsk /scan`, and conditional repair/scheduling based on the returned result. Treat disk actions as high impact.
+- `run_disk_repair`: SMART best-effort reporting, online `chkdsk /scan`, and conditional repair/scheduling based on the returned result. Treat disk actions as high impact. `reboot_recommended` is true only when an offline `chkdsk /f` was scheduled for the next boot (`disk_scheduled`); a clean scan, an online fix (`disk_fixed`) or a failed scan does not recommend one.
 - `run_spooler_repair`: stops the Print Spooler, deletes only stuck `.SPL`/`.SHD` job files, restores the stock start mode and restarts it. Pending print jobs are discarded.
 - `run_smb_repair`: restores stock start modes of `LanmanWorkstation`/`LanmanServer`/`lmhosts` and purges the NetBIOS and DNS caches. It never edits firewall rules or SMB settings.
 - `diagnose_system(include_events)` and `analyze_crashes`: strictly read-only. Prefer them in Phase 1 and follow the returned `recommended_tools` (the MCP tool names for `recommended_repairs`) instead of guessing.
-- `reboot_system(confirm)`: separate destructive action. It is not a repair and is not protected by the repair lock. Use only after explicit, current approval and only when no repair is active.
+- `reboot_system(confirm)`: separate destructive action. It is not a repair, but it shares the repair lock and returns `busy` while one is active. Use only after explicit, current approval and only when no repair is active.
 
 ### Phase 3: Interpret the response
 
@@ -81,13 +81,14 @@ Some responses add `details`, `error`, `reboot_recommended`, `reboot_required`, 
 
 Interpret statuses as follows:
 
-- `success`: the function reached its success return. Inspect all events and extras, then independently verify the original symptom.
+- `success`: the repair finished with no warning events. Inspect all events and extras, then independently verify the original symptom.
+- `completed_with_warnings`: the repair finished but emitted warning events (a command failed or timed out). Treat it as partial; read the events and verify the symptom.
 - `busy`: the process-wide non-blocking repair lock was held. Do not parallelize or force. Wait for the active operation; retry at most once if still relevant and safe.
 - `blocked`: a platform or administrator precondition failed. Stop and report the exact reason.
 - `failed`: an exception was returned in structured form. Preserve the error and event trail; do not blindly replay a partially completed operation.
 - `rejected`: currently used by the reboot confirmation gate when `confirm` is false. Treat it as a final refusal until the missing explicit approval is obtained.
 
-A nonzero subprocess result inside a repair can be represented by warning events while the top-level operation still returns `success`. Therefore, `success` is not proof that every subprocess succeeded. Read the event stream.
+A nonzero subprocess result inside a repair is represented by warning events and makes the status `completed_with_warnings`. Even `success` is not proof that the symptom is fixed; read the event stream and verify.
 
 Expected, non-fatal events on current Windows builds:
 

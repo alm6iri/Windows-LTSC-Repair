@@ -297,6 +297,26 @@ class TestObservedLogFixes(unittest.TestCase):
         self.assertIn("time_resync_failed", keys)
         self.assertNotIn("time_resynced", keys)
 
+    def test_empty_status_query_is_not_reported_as_success(self):
+        runner = self._time_run("")
+        keys = [n[0] for n in runner.notes]
+        self.assertIn("time_unverified", [n[0] for n in runner.notes if n[2] == "warn"])
+        self.assertNotIn("time_resynced", keys)
+
+    def test_partial_sfc_is_a_warning(self):
+        from repair_core import system_repair
+
+        runner = FakeRunner()
+        runner.run_bytes = lambda cmd, timeout=3600: (
+            1,
+            "found corrupt files but was unable to fix some of them".encode(
+                "utf-16-le"
+            ),
+        )
+        with mock.patch.object(system_repair.os.path, "isfile", return_value=False):
+            system_repair.repair(runner, None)
+        self.assertIn(("sfc_partial", (), "warn"), runner.notes)
+
     def test_synchronized_status_reports_success(self):
         keys = [n[0] for n in self._time_run(self.SYNCED).notes]
         self.assertIn("time_resynced", keys)
@@ -510,7 +530,7 @@ class TestUpdateRepair(unittest.TestCase):
         self.assertEqual(modes["wuauserv"], "demand")
         started = [c[1] for c in runner.calls if c[0] == "start"]
         self.assertEqual(started[0], "cryptSvc")  # dependency order
-        self.assertFalse(result["reboot_required"])
+        self.assertTrue(result["reboot_required"])
 
     def test_locked_directory_degrades_to_warning(self):
         runner = FakeRunner()
@@ -835,7 +855,7 @@ class TestEndToEndIntegration(unittest.TestCase):
         # DISM for the system-files scenario; SFC output is fed as real
         # UTF-16LE bytes through run_bytes.
         ("net", network_repair, 0, True),  # winsock/ip resets
-        ("upd", update_repair, 0, False),
+        ("upd", update_repair, 0, True),
         ("time", time_repair, 0, False),
         ("sys", system_repair, 0, False),  # SFC verdict: no violations
         ("disk-healthy", disk_repair, 0, False),
@@ -1258,6 +1278,25 @@ class TestEventLog(unittest.TestCase):
             content = handle.read()
         self.assertIn("Admin privileges", content)
         os.remove(path)
+
+    def test_save_ignores_planted_fixed_tmp_name_and_leaves_no_temp(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "log.txt")
+            victim = os.path.join(folder, "victim.txt")
+            with open(victim, "w", encoding="utf-8") as handle:
+                handle.write("keep")
+            try:
+                os.symlink(victim, path + ".tmp")
+            except (OSError, NotImplementedError):
+                pass
+            log = eventlog.EventLog(path=path)
+            log.add("start_msg")
+            self.assertTrue(log.save(strings_mod.STRINGS["EN"]))
+            with open(victim, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "keep")
+            self.assertEqual(
+                [n for n in os.listdir(folder) if n.startswith(".fixlog-")], []
+            )
 
     def test_default_log_path_falls_back_safely(self):
         """The log location must always resolve inside the user profile,

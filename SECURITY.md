@@ -43,7 +43,7 @@ Contributors must preserve these invariants (enforced by tests in
 2. **Valid configuration only.** NTP hosts must be valid DNS hostnames;
    `Start` registry values must only be written after service re-registration
    completes.
-3. **Scoped destructive operations.** Cache deletion is restricted to
-   verified, allow-listed paths via `commonpath` validation.
+3. **Scoped destructive operations.** Cache deletion targets fixed paths built
+   from the Windows directory (`SystemRoot`); there is no generic path-containment check.
 4. **No shell-string command construction.** External commands use explicit
    argument lists with bounded timeouts.
