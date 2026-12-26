@@ -106,7 +106,9 @@ def repair(runner, info=None):
         verdict_key = "sfc_fixed"
     elif _SFC_PARTIAL in lowered or (rc not in (0, None)):
         verdict_key = "sfc_partial"
-    runner.note(verdict_key)
+    # A partial SFC repair leaves corrupt files: surface it as a warning so
+    # the CLI exit code and MCP status do not report a clean run.
+    runner.note(verdict_key, (), "warn" if verdict_key == "sfc_partial" else "info")
 
     # Append the informative tail of CBS output for diagnostics.
     tail = [l for l in output.splitlines() if l.strip()][-12:]

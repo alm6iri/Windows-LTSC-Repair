@@ -194,6 +194,14 @@ def _is_admin() -> bool:
         return False
 
 
+# Fallback when a repair module does not report `reboot_required` itself.
+_REBOOT_RECOMMENDED_TOOLS = {
+    "run_network_repair",
+    "run_disk_repair",
+    "run_update_repair",
+}
+
+
 def _run_repair_tool(
     tool: str,
     module,
@@ -249,19 +257,21 @@ def _run_repair_tool(
         runner.note(start_key, level="info")
         if create_restore_point and not dry_run:
             restore_point.create(runner)
-        module.repair(runner, info)
+        result = module.repair(runner, info)
         runner.note("dry_run_end" if dry_run else end_key, level="info")
+        flag = result.get("reboot_required") if isinstance(result, dict) else None
+        if flag is None:
+            flag = tool in _REBOOT_RECOMMENDED_TOOLS
+        warned = any(e.get("level") == "warn" for e in eventlog.entries)
         return _build_response(
             tool,
             eventlog,
             started,
-            "success",
+            "completed_with_warnings" if warned and not dry_run else "success",
             {
                 "target_system": info.summary(),
                 "dry_run": dry_run,
-                "reboot_recommended": not dry_run
-                and tool
-                in {"run_network_repair", "run_disk_repair", "run_update_repair"},
+                "reboot_recommended": bool(flag) and not dry_run,
             },
         )
     except Exception as exc:  # noqa: BLE001 - structured failure for the agent
@@ -387,6 +397,17 @@ def _reboot_system(confirm: bool) -> dict[str, Any]:
                 "error": "confirm must be true. Ask the user first.",
             },
         )
+    if not _LOCK.acquire(blocking=False):
+        return _build_response(
+            "reboot_system",
+            eventlog,
+            started,
+            "busy",
+            {
+                "error": "A repair is running in this server instance. "
+                "Wait for it to finish before rebooting.",
+            },
+        )
     try:
         info = platform_info.detect()
         if not info.available:
@@ -434,6 +455,8 @@ def _reboot_system(confirm: bool) -> dict[str, Any]:
                 "error": f"{type(exc).__name__}: {exc}",
             },
         )
+    finally:
+        _LOCK.release()
 
 
 # ---------------------------------------------------------------------------

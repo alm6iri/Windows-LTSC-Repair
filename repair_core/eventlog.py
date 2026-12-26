@@ -15,6 +15,7 @@ GIL), which eliminates interleaved/partial writes.
 # Commercial redistribution, resale, and sublicensing require written permission.
 
 import os
+import tempfile
 import time
 
 
@@ -65,9 +66,12 @@ class EventLog:
         The write goes to a sibling temp file and is atomically replaced
         over the real log, so a crash or power loss can never leave a
         half-written/truncated log behind."""
-        temporary = self.path + ".tmp"
+        temporary = None
         try:
-            with open(temporary, "w", encoding="utf-8") as handle:
+            fd, temporary = tempfile.mkstemp(
+                prefix=".fixlog-", suffix=".tmp", dir=os.path.dirname(self.path) or "."
+            )
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(
                     "===== FixTool session {} =====\n\n".format(
                         time.strftime("%Y-%m-%d %H:%M:%S")
@@ -80,7 +84,7 @@ class EventLog:
             return True
         except OSError:
             try:
-                if os.path.exists(temporary):
+                if temporary and os.path.exists(temporary):
                     os.remove(temporary)
             except OSError:
                 pass
