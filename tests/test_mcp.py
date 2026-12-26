@@ -54,6 +54,25 @@ class TestMCPIntegration(unittest.TestCase):
         self.assertEqual(result["status"], "completed_with_warnings")
         self.assertFalse(result["reboot_recommended"])
 
+    def test_disk_reboot_recommendation_follows_the_module_result(self):
+        info = WindowsInfo()
+        info.available = True
+        flags = []
+        for required in (False, True):
+            module = mock.Mock()
+            module.repair.return_value = {"reboot_required": required}
+            with (
+                mock.patch.object(
+                    mcp_server.platform_info, "detect", return_value=info
+                ),
+                mock.patch.object(mcp_server, "_is_admin", return_value=True),
+            ):
+                result = mcp_server._run_repair_tool(
+                    "run_disk_repair", module, "disk_start", "disk_end"
+                )
+            flags.append(result["reboot_recommended"])
+        self.assertEqual(flags, [False, True])
+
     def test_reboot_is_refused_while_a_repair_holds_the_lock(self):
         with mock.patch("subprocess.run") as run:
             self.assertTrue(mcp_server._LOCK.acquire(blocking=False))

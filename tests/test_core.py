@@ -530,7 +530,7 @@ class TestUpdateRepair(unittest.TestCase):
         self.assertEqual(modes["wuauserv"], "demand")
         started = [c[1] for c in runner.calls if c[0] == "start"]
         self.assertEqual(started[0], "cryptSvc")  # dependency order
-        self.assertFalse(result["reboot_required"])
+        self.assertTrue(result["reboot_required"])
 
     def test_locked_directory_degrades_to_warning(self):
         runner = FakeRunner()
@@ -855,7 +855,7 @@ class TestEndToEndIntegration(unittest.TestCase):
         # DISM for the system-files scenario; SFC output is fed as real
         # UTF-16LE bytes through run_bytes.
         ("net", network_repair, 0, True),  # winsock/ip resets
-        ("upd", update_repair, 0, False),
+        ("upd", update_repair, 0, True),
         ("time", time_repair, 0, False),
         ("sys", system_repair, 0, False),  # SFC verdict: no violations
         ("disk-healthy", disk_repair, 0, False),

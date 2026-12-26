@@ -88,4 +88,6 @@ def repair(runner, info=None):
 
     if not is_dry_run(runner):
         runner.note("upd_rebuilt")
-    return {"reboot_required": False}
+    # Rebuilt SoftwareDistribution/catroot2 stores are only picked up cleanly
+    # after a reboot, so callers (MCP, CLI) keep recommending one.
+    return {"reboot_required": True}

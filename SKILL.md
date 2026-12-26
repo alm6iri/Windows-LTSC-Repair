@@ -57,10 +57,10 @@ Never copy stale examples, test counts, release claims, checksums, supported edi
 Select the narrowest relevant operation:
 
 - `run_network_repair`: Winsock/IP reset, DNS flush, adapter handling, service configuration, and scoped AppX behavior. Expect connectivity interruption and possible reboot requirement.
-- `run_update_repair`: verified update-service stop/start sequence and archive-based handling of update directories. Inspect archive and service events.
+- `run_update_repair`: verified update-service stop/start sequence and archive-based handling of update directories. Inspect archive and service events. It always recommends a reboot (`reboot_required` is true).
 - `run_time_repair`: Windows Time service registration/configuration, peer setup, resync attempts, and status output. Success is reported only when `w32tm /query /status` no longer shows `Leap Indicator: 3` or `Stratum: 0`; otherwise it retries (up to three attempts) and ends with a warning event.
 - `run_system_repair`: DISM component-store repair followed by SFC decoding and verdict events. Long-running and resource-intensive.
-- `run_disk_repair`: SMART best-effort reporting, online `chkdsk /scan`, and conditional repair/scheduling based on the returned result. Treat disk actions as high impact.
+- `run_disk_repair`: SMART best-effort reporting, online `chkdsk /scan`, and conditional repair/scheduling based on the returned result. Treat disk actions as high impact. `reboot_recommended` is true only when an offline `chkdsk /f` was scheduled for the next boot (`disk_scheduled`); a clean scan, an online fix (`disk_fixed`) or a failed scan does not recommend one.
 - `run_spooler_repair`: stops the Print Spooler, deletes only stuck `.SPL`/`.SHD` job files, restores the stock start mode and restarts it. Pending print jobs are discarded.
 - `run_smb_repair`: restores stock start modes of `LanmanWorkstation`/`LanmanServer`/`lmhosts` and purges the NetBIOS and DNS caches. It never edits firewall rules or SMB settings.
 - `diagnose_system(include_events)` and `analyze_crashes`: strictly read-only. Prefer them in Phase 1 and follow the returned `recommended_tools` (the MCP tool names for `recommended_repairs`) instead of guessing.
